@@ -96,8 +96,8 @@ do {
     let client = SpaceWeatherClient(nasaAPIKey: env["NASA_API_KEY"], quick: quick)
     let now = Date()
     let snapshot = quick
-        ? await client.fetchAlertSnapshot(location: settings.location, previous: stored.snapshot, now: now)
-        : await client.fetchSnapshot(location: settings.location, previous: stored.snapshot, now: now, includeHistory: false)
+        ? await client.fetchAlertSnapshot(location: settings.location, previous: stored.snapshot, now: now, spots: settings.spots)
+        : await client.fetchSnapshot(location: settings.location, previous: stored.snapshot, now: now, includeHistory: false, spots: settings.spots)
     for (feed, error) in snapshot.errors.sorted(by: { $0.key < $1.key }) {
         print("feed \(feed): \(error)")
     }
@@ -150,6 +150,10 @@ do {
     keep.outlookFetchedAt = snapshot.outlookFetchedAt
     // The ground magnetometer's last day, so each run only downloads the newest minutes and the
     // "normal level" has a full day behind it.
+    // Nearby clouds (for "clearer 60 km N" in alerts), refreshed every 2 hours.
+    keep.nearby = snapshot.nearby
+    keep.nearbyKey = snapshot.nearbyKey
+    keep.nearbyFetchedAt = snapshot.nearbyFetchedAt
     keep.groundStation = snapshot.groundStation
     keep.groundMag = snapshot.groundMag.filter { now.timeIntervalSince($0.time) <= 26 * 3600 }
     stored.snapshot = keep

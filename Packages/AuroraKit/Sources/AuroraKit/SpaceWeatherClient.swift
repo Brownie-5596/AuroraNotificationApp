@@ -11,6 +11,7 @@ public final class SpaceWeatherClient {
     public enum Feed: String, CaseIterable {
         case mag, wind, propagated, kp, kpForecast, kp1m, hemiPower, goesPrimary, goesSecondary, xray, flare
         case alerts, scales, ovation, threeDay, geomag, outlook27, enlil, clouds, wind7, predictedKp, ground, weather, nearby
+        case enlilModel, kpHistory
     }
 
     let session: URLSession
@@ -57,7 +58,9 @@ public final class SpaceWeatherClient {
 
     /// Fetches a full snapshot. Slow-changing feeds (CMEs, clouds, 27-day outlook) are reused from
     /// `previous` when it is recent enough, to be kind to the APIs and the battery.
-    /// - Parameter includeHistory: also keep up the 7-day history used by the multi-day charts.
+    /// - Parameter includeHistory: also keep up the 7-day history used by the multi-day charts, and
+    ///   the feeds only the app shows (NOAA's model run, the 30-day Kp, observing weather). The cloud
+    ///   watcher turns this off.
     public func fetchSnapshot(location: ObserverLocation, previous: SpaceWeatherSnapshot? = nil, now: Date = Date(),
                               includeHistory: Bool = true, spots: [Spot] = []) async -> SpaceWeatherSnapshot {
         var snap = SpaceWeatherSnapshot(fetchedAt: now)
@@ -111,7 +114,16 @@ public final class SpaceWeatherClient {
             guard let station else { return [] }
             return try await self.fetchGround(station: station, previous: previousGround, hours: 6, now: now)
         }
-        async let extras = fetchWeatherExtras(location: location, previous: previous, spots: spots, now: now)
+        async let extras = fetchWeatherExtras(location: location, previous: previous, spots: spots, now: now, includeWeather: includeHistory)
+        // NOAA's model run (~1.6 MB) updates a few times a day; the 30-day Kp once a day.
+        let enlilFresh = !includeHistory || !(previous?.enlil.isEmpty ?? true) && (previous?.enlilFetchedAt.map { now.timeIntervalSince($0) < 3 * 3600 } ?? false)
+        let historyFresh = !includeHistory || !(previous?.kpHistory.isEmpty ?? true) && (previous?.kpHistoryFetchedAt.map { now.timeIntervalSince($0) < 6 * 3600 } ?? false)
+        async let enlilModel = attempt { () async throws -> [EnlilPoint]? in
+            enlilFresh ? nil : try FeedParser.enlilSeries(try await self.data(self.swpc("/json/enlil_time_series.json"), session: self.optionalSession))
+        }
+        async let kpHistory = attempt { () async throws -> [KpPoint]? in
+            historyFresh ? nil : FeedParser.dailyKp(String(decoding: try await self.data(self.swpc("/text/daily-geomagnetic-indices.txt"), session: self.optionalSession), as: UTF8.self))
+        }
 
         let previousOutlook = previous?.outlook27Raw ?? ""
         let previousCME = previous?.cmeArrivals ?? []
@@ -171,6 +183,12 @@ public final class SpaceWeatherClient {
         snap.groundStation = station
         snap.groundMag = take(await ground, .ground) ?? previousGround
         apply(await extras, to: &snap)
+        snap.enlil = previous?.enlil ?? []
+        snap.enlilFetchedAt = previous?.enlilFetchedAt
+        if let v = take(await enlilModel, .enlilModel), let points = v { snap.enlil = points; snap.enlilFetchedAt = now }
+        snap.kpHistory = previous?.kpHistory ?? []
+        snap.kpHistoryFetchedAt = previous?.kpHistoryFetchedAt
+        if let v = take(await kpHistory, .kpHistory), let points = v, !points.isEmpty { snap.kpHistory = points; snap.kpHistoryFetchedAt = now }
         snap.latestFlare = take(await flare, .flare) ?? nil
         snap.alerts = take(await alerts, .alerts) ?? previous?.alerts ?? []
         snap.scales = take(await scales, .scales) ?? previous?.scales
@@ -326,11 +344,12 @@ public final class SpaceWeatherClient {
         var previousNearbyAt: Date?
     }
 
-    func fetchWeatherExtras(location: ObserverLocation, previous: SpaceWeatherSnapshot?, spots: [Spot], now: Date) async -> WeatherExtras {
+    func fetchWeatherExtras(location: ObserverLocation, previous: SpaceWeatherSnapshot?, spots: [Spot], now: Date,
+                            includeWeather: Bool = true) async -> WeatherExtras {
         let sameLocation = previous?.location == location
         let key = NearbySky.key(home: location, spots: spots)
-        let weatherFresh = sameLocation && !(previous?.weather.isEmpty ?? true)
-            && (previous?.weatherFetchedAt.map { now.timeIntervalSince($0) < 2 * 3600 } ?? false)
+        let weatherFresh = !includeWeather || (sameLocation && !(previous?.weather.isEmpty ?? true)
+            && (previous?.weatherFetchedAt.map { now.timeIntervalSince($0) < 2 * 3600 } ?? false))
         let nearbyFresh = previous?.nearbyKey == key && !(previous?.nearby.isEmpty ?? true)
             && (previous?.nearbyFetchedAt.map { now.timeIntervalSince($0) < 2 * 3600 } ?? false)
         async let weather = attempt { () async throws -> [WeatherPoint]? in

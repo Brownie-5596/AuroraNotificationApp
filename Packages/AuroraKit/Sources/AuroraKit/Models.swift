@@ -293,6 +293,12 @@ public struct SpaceWeatherSnapshot: Codable {
     }
     public var clouds: [CloudPoint] = []
     public var cloudsFetchedAt: Date?
+    /// NOAA's WSA-ENLIL prediction of the solar wind at Earth (a backup and companion to NASA's).
+    public var enlil: [EnlilPoint] = []
+    public var enlilFetchedAt: Date?
+    /// Planetary Kp for the last 30 days (for the 27-day repeat and the alert report card).
+    public var kpHistory: [KpPoint] = []
+    public var kpHistoryFetchedAt: Date?
     /// Observing weather (temperature, wind chill, humidity, dew, wind, jet stream).
     public var weather: [WeatherPoint] = []
     public var weatherFetchedAt: Date?
@@ -349,6 +355,10 @@ public struct SpaceWeatherSnapshot: Codable {
         cmeError = v(.cmeError, nil)
         clouds = v(.clouds, [])
         cloudsFetchedAt = v(.cloudsFetchedAt, nil)
+        enlil = v(.enlil, [])
+        enlilFetchedAt = v(.enlilFetchedAt, nil)
+        kpHistory = v(.kpHistory, [])
+        kpHistoryFetchedAt = v(.kpHistoryFetchedAt, nil)
         weather = v(.weather, [])
         weatherFetchedAt = v(.weatherFetchedAt, nil)
         nearby = v(.nearby, [])
@@ -369,6 +379,13 @@ public struct SpaceWeatherSnapshot: Codable {
     /// not enough data yet).
     public func groundReading(now: Date) -> GroundReading? {
         groundStation.flatMap { GroundWatch.reading(groundMag, station: $0, now: now) }
+    }
+
+    /// Every observed 3-hour Kp we have: the 30-day history plus the last week's values.
+    public var allObservedKp: [KpPoint] {
+        let recent = kpObserved + kpForecast.filter { $0.kind != .predicted }
+        let firstRecent = recent.map(\.time).min() ?? .distantFuture
+        return (kpHistory.filter { $0.time < firstRecent } + recent).sorted { $0.time < $1.time }
     }
 
     /// Most recent observed/estimated 3-hour Kp.

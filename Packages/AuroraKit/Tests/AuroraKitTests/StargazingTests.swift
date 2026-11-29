@@ -178,4 +178,77 @@ final class StargazingTests: XCTestCase {
         let december = SWDate.utc(year: 2026, month: 12, day: 15, hour: 18)
         XCTAssertNil(Stargazing.milkyWay(nightOf: Sky.currentNightOf(now: december, location: gf), location: gf))
     }
+
+    // MARK: NOAA model, 30-day Kp, 27-day repeat, report card
+
+    func fixture(_ name: String) throws -> Data {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures/\(name)", withExtension: nil))
+        return try Data(contentsOf: url)
+    }
+
+    func testNOAAEnlilSeriesAndArrival() throws {
+        let points = try FeedParser.enlilSeries(try fixture("enlil_series.json"))
+        XCTAssertGreaterThan(points.count, 100)
+        XCTAssertEqual(points.map(\.time), points.map(\.time).sorted())
+        for (a, b) in zip(points, points.dropFirst()) { XCTAssertGreaterThanOrEqual(b.time.timeIntervalSince(a.time), 30 * 60) }
+        // The run issued Nov 29 shows faster wind arriving on Dec 1 (383 → 537 km/s).
+        let arrivals = EnlilModel.arrivals(points, from: SWDate.utc(year: 2026, month: 11, day: 29, hour: 23))
+        XCTAssertEqual(arrivals.count, 1, "\(arrivals)")
+        let a = try XCTUnwrap(arrivals.first)
+        XCTAssertEqual(a.speedBefore, 383, accuracy: 10)
+        XCTAssertEqual(a.speedPeak, 537, accuracy: 10)
+        XCTAssertFalse(a.isCME)
+        XCTAssertGreaterThan(a.time, SWDate.utc(year: 2026, month: 12, day: 1, hour: 10))
+        XCTAssertLessThan(a.time, SWDate.utc(year: 2026, month: 12, day: 2))
+        // CME material flagged by the model.
+        let base = SWDate.utc(year: 2026, month: 12, day: 1)
+        let cme = (0..<40).map { (i: Int) -> EnlilPoint in
+            let speed: Double = i < 20 ? 400 : 650
+            return EnlilPoint(time: base.addingTimeInterval(Double(i) * 1800), speed: speed, density: 5, cme: i >= 20 && i < 30)
+        }
+        let found = EnlilModel.arrivals(cme, from: base)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertTrue(found[0].isCME)
+        XCTAssertTrue(EnlilModel.arrivals([], from: base).isEmpty)
+    }
+
+    func testThirtyDayKpAndRecurrence() throws {
+        let text = String(decoding: try fixture("dgd.txt"), as: UTF8.self)
+        let kp = FeedParser.dailyKp(text)
+        XCTAssertGreaterThan(kp.count, 200)
+        XCTAssertEqual(kp.first?.time, SWDate.utc(year: 2026, month: 10, day: 31))
+        XCTAssertEqual(kp.first?.kp, 3.0)
+        XCTAssertFalse(kp.contains { $0.kp < 0 }, "missing values (-1) are skipped")
+        XCTAssertTrue(FeedParser.dailyKp("garbage\n1 2 3").isEmpty)
+
+        // Kp reached 5 on the evening of Nov 7 (local) → watch for a repeat around Dec 4.
+        let hints = Recurrence.hints(history: kp, location: gf, from: SWDate.utc(year: 2026, month: 11, day: 29, hour: 23))
+        let dec4 = try XCTUnwrap(hints.first { gf.calendar.component(.day, from: $0.nightOf) == 4 }, "\(hints)")
+        XCTAssertEqual(dec4.previousKp, 5.0, accuracy: 0.01)
+        XCTAssertEqual(gf.calendar.component(.day, from: dec4.previousNightOf), 7)
+    }
+
+    func testReportCard() {
+        let t = SWDate.utc(year: 2026, month: 11, day: 20, hour: 4) // 10 PM CST
+        let kp = [
+            KpPoint(time: SWDate.utc(year: 2026, month: 11, day: 20, hour: 3), kp: 4.33, kind: .observed),
+            KpPoint(time: SWDate.utc(year: 2026, month: 11, day: 22, hour: 3), kp: 1.0, kind: .observed),
+            KpPoint(time: SWDate.utc(year: 2026, month: 11, day: 25, hour: 3), kp: 4.0, kind: .observed),
+        ]
+        let history = [
+            AuroraAlert(id: "activity-1", date: t, kind: .activity, title: "", body: "", priority: 3),
+            AuroraAlert(id: "bz-2", date: t.addingTimeInterval(2 * 86400), kind: .bzSouth, title: "", body: "", priority: 3),
+            AuroraAlert(id: "forecastTonight-2026-11-24-15", date: t.addingTimeInterval(4 * 86400), kind: .forecastTonight, title: "", body: "", priority: 3),
+            AuroraAlert(id: "fading-9", date: t, kind: .activity, title: "", body: "", priority: 2),
+            AuroraAlert(id: "noaa-x", date: t, kind: .noaa, title: "", body: "", priority: 3),
+            // Too recent to judge.
+            AuroraAlert(id: "activity-3", date: SWDate.utc(year: 2026, month: 11, day: 29, hour: 22), kind: .activity, title: "", body: "", priority: 3),
+        ]
+        let card = ReportCard.make(history: history, kp: kp, location: gf, now: SWDate.utc(year: 2026, month: 11, day: 29, hour: 23))
+        XCTAssertEqual(card.realtimeTotal, 2)
+        XCTAssertEqual(card.realtimeHits, 1)
+        XCTAssertEqual(card.forecastTotal, 1)
+        XCTAssertEqual(card.forecastHits, 1) // forecast 5, got 4 → within one step
+        XCTAssertEqual(card.lines.count, 3)
+    }
 }
