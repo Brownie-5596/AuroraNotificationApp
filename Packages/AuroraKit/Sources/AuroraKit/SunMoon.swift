@@ -46,11 +46,57 @@ extension Sky {
     }
 
     static func altitude(ra: Double, dec: Double, date: Date, latitude: Double, longitude: Double) -> Double {
-        let d = daysSinceJ2000(date)
-        let gmstHours = 18.697374558 + 24.06570982441908 * d
-        let ha = (gmstHours * 15 + longitude) * rad - ra
+        let ha = (gmstDegrees(date) + longitude) * rad - ra
         let lat = latitude * rad
         return asin(sin(lat) * sin(dec) + cos(lat) * cos(dec) * cos(ha)) / rad
+    }
+
+    /// Greenwich mean sidereal time, degrees (0…360).
+    static func gmstDegrees(_ date: Date) -> Double {
+        normalize((18.697374558 + 24.06570982441908 * daysSinceJ2000(date)) * 15)
+    }
+
+    /// Altitude and azimuth (degrees; azimuth from north through east) of a position given in
+    /// radians. Geometric — no refraction.
+    static func horizontal(ra: Double, dec: Double, date: Date, latitude: Double, longitude: Double) -> (altitude: Double, azimuth: Double) {
+        let ha = (gmstDegrees(date) + longitude) * rad - ra
+        let lat = latitude * rad
+        let alt = asin(sin(lat) * sin(dec) + cos(lat) * cos(dec) * cos(ha))
+        let az = atan2(-sin(ha) * cos(dec), sin(dec) * cos(lat) - cos(dec) * sin(lat) * cos(ha))
+        return (alt / rad, normalize(az / rad))
+    }
+
+    /// Altitude and azimuth (degrees) of a right ascension / declination given in degrees.
+    public static func horizontal(raDegrees: Double, decDegrees: Double, date: Date, location: ObserverLocation) -> (altitude: Double, azimuth: Double) {
+        horizontal(ra: raDegrees * rad, dec: decDegrees * rad, date: date, latitude: location.latitude, longitude: location.longitude)
+    }
+
+    /// Angle between two sky positions, degrees (inputs in degrees).
+    public static func separation(ra1: Double, dec1: Double, ra2: Double, dec2: Double) -> Double {
+        let a = sin(dec1 * rad) * sin(dec2 * rad) + cos(dec1 * rad) * cos(dec2 * rad) * cos((ra1 - ra2) * rad)
+        return acos(min(1, max(-1, a))) / rad
+    }
+
+    /// "N", "NNE", … for an azimuth in degrees.
+    public static func compassPoint(_ azimuth: Double) -> String {
+        let names = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
+        return names[Int((normalize(azimuth) / 22.5).rounded()) % 16]
+    }
+
+    /// Moves a J2000 right ascension / declination (degrees) to the equinox of `date`
+    /// (IAU 1976 precession; star catalogues and meteor radiants are given for J2000).
+    public static func precessFromJ2000(ra: Double, dec: Double, date: Date) -> (ra: Double, dec: Double) {
+        let t = daysSinceJ2000(date) / 36525
+        let zeta = (2306.2181 * t + 0.30188 * t * t + 0.017998 * t * t * t) / 3600 * rad
+        let z = (2306.2181 * t + 1.09468 * t * t + 0.018203 * t * t * t) / 3600 * rad
+        let theta = (2004.3109 * t - 0.42665 * t * t - 0.041833 * t * t * t) / 3600 * rad
+        let a0 = ra * rad, d0 = dec * rad
+        let A = cos(d0) * sin(a0 + zeta)
+        let B = cos(theta) * cos(d0) * cos(a0 + zeta) - sin(theta) * sin(d0)
+        let C = sin(theta) * cos(d0) * cos(a0 + zeta) + cos(theta) * sin(d0)
+        let a = atan2(A, B) + z
+        let d = abs(C) > 0.99 ? acos(min(1, (A * A + B * B).squareRoot())) * (C < 0 ? -1 : 1) : asin(C)
+        return (normalize(a / rad), d / rad)
     }
 
     /// Moon altitude (degrees, geocentric).
