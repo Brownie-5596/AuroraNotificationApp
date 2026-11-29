@@ -263,9 +263,11 @@ public enum Outlook {
         let sunAlt = Sky.sunAltitude(at: now, for: location)
         let cloud = cloudCover(at: now, clouds: snapshot.clouds)
         if let cloud {
+            let highOnly = cloudPoint(at: now, clouds: snapshot.clouds)?.mostlyHighCloud ?? false
             factors.append(.init(
                 name: "Clouds \(Int(cloud))%",
-                detail: cloud >= 80 ? "Mostly cloudy — sky may be blocked" : (cloud >= 40 ? "Partly cloudy" : "Mostly clear"),
+                detail: highOnly ? "Mostly thin high cloud — bright aurora and stars can show through"
+                    : (cloud >= 80 ? "Mostly cloudy — sky may be blocked" : (cloud >= 40 ? "Partly cloudy" : "Mostly clear")),
                 effect: cloud >= 70 ? .negative : (cloud <= 30 ? .positive : .neutral), points: 0
             ))
         }
@@ -301,13 +303,18 @@ public enum Outlook {
         return nil
     }
 
+    /// Effective cloud cover (thin high cloud counts for less) in the hour nearest `date`.
     public static func cloudCover(at date: Date, clouds: [CloudPoint]) -> Double? {
+        cloudPoint(at: date, clouds: clouds)?.effective
+    }
+
+    public static func cloudPoint(at date: Date, clouds: [CloudPoint]) -> CloudPoint? {
         clouds.min(by: { abs($0.time.timeIntervalSince(date)) < abs($1.time.timeIntervalSince(date)) })
-            .flatMap { abs($0.time.timeIntervalSince(date)) <= 90 * 60 ? $0.total : nil }
+            .flatMap { abs($0.time.timeIntervalSince(date)) <= 90 * 60 ? $0 : nil }
     }
 
     public static func meanCloudCover(in window: DateInterval, clouds: [CloudPoint]) -> Double? {
-        let values = clouds.filter { window.contains($0.time) }.map(\.total)
+        let values = clouds.filter { window.contains($0.time) }.map(\.effective)
         guard !values.isEmpty else { return nil }
         return values.reduce(0, +) / Double(values.count)
     }

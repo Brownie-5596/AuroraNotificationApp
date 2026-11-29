@@ -10,7 +10,7 @@ public final class SpaceWeatherClient {
 
     public enum Feed: String, CaseIterable {
         case mag, wind, propagated, kp, kpForecast, kp1m, hemiPower, goesPrimary, goesSecondary, xray, flare
-        case alerts, scales, ovation, threeDay, geomag, outlook27, enlil, clouds, wind7, predictedKp, ground
+        case alerts, scales, ovation, threeDay, geomag, outlook27, enlil, clouds, wind7, predictedKp, ground, weather, nearby
     }
 
     let session: URLSession
@@ -58,7 +58,8 @@ public final class SpaceWeatherClient {
     /// Fetches a full snapshot. Slow-changing feeds (CMEs, clouds, 27-day outlook) are reused from
     /// `previous` when it is recent enough, to be kind to the APIs and the battery.
     /// - Parameter includeHistory: also keep up the 7-day history used by the multi-day charts.
-    public func fetchSnapshot(location: ObserverLocation, previous: SpaceWeatherSnapshot? = nil, now: Date = Date(), includeHistory: Bool = true) async -> SpaceWeatherSnapshot {
+    public func fetchSnapshot(location: ObserverLocation, previous: SpaceWeatherSnapshot? = nil, now: Date = Date(),
+                              includeHistory: Bool = true, spots: [Spot] = []) async -> SpaceWeatherSnapshot {
         var snap = SpaceWeatherSnapshot(fetchedAt: now)
 
         async let mag = attempt { try FeedParser.rtswMag(try await self.data(self.swpc("/json/rtsw/rtsw_mag_1m.json"))) }
@@ -110,6 +111,7 @@ public final class SpaceWeatherClient {
             guard let station else { return [] }
             return try await self.fetchGround(station: station, previous: previousGround, hours: 6, now: now)
         }
+        async let extras = fetchWeatherExtras(location: location, previous: previous, spots: spots, now: now)
 
         let previousOutlook = previous?.outlook27Raw ?? ""
         let previousCME = previous?.cmeArrivals ?? []
@@ -168,6 +170,7 @@ public final class SpaceWeatherClient {
         snap.xray = Self.merge(xrayHistory ?? previous?.xray ?? [], take(await xray, .xray) ?? [], now: now, time: { $0.time })
         snap.groundStation = station
         snap.groundMag = take(await ground, .ground) ?? previousGround
+        apply(await extras, to: &snap)
         snap.latestFlare = take(await flare, .flare) ?? nil
         snap.alerts = take(await alerts, .alerts) ?? previous?.alerts ?? []
         snap.scales = take(await scales, .scales) ?? previous?.scales
@@ -217,7 +220,8 @@ public final class SpaceWeatherClient {
     /// A small, fast refresh with only what the alert rules need (~100 KB instead of ~5 MB), for
     /// background checks. Live solar wind comes from NOAA's 1-hour propagated product and is merged
     /// into `previous`'s history; everything else not needed for alerts is carried over from `previous`.
-    public func fetchAlertSnapshot(location: ObserverLocation, previous: SpaceWeatherSnapshot?, now: Date = Date()) async -> SpaceWeatherSnapshot {
+    public func fetchAlertSnapshot(location: ObserverLocation, previous: SpaceWeatherSnapshot?, now: Date = Date(),
+                                   spots: [Spot] = []) async -> SpaceWeatherSnapshot {
         let sameLocation = previous?.location == location
         var snap = previous ?? SpaceWeatherSnapshot(fetchedAt: now)
         snap.location = location
@@ -249,6 +253,7 @@ public final class SpaceWeatherClient {
             guard let station else { return [] }
             return try await self.fetchGround(station: station, previous: previousGround, hours: 3, now: now)
         }
+        async let extras = fetchWeatherExtras(location: location, previous: previous, spots: spots, now: now)
         let cmeFresh = Self.skipCME(previous, now: now)
         async let cme = attempt { () async throws -> [CMEArrival]? in
             if cmeFresh { return nil }
@@ -287,6 +292,7 @@ public final class SpaceWeatherClient {
         if let v = take(await ovation, .ovation) { snap.ovation = v }
         snap.groundStation = station
         snap.groundMag = take(await ground, .ground) ?? previousGround
+        apply(await extras, to: &snap)
         if !cmeFresh { snap.cmeTriedAt = now }
         switch await cme {
         case .success(let arrivals?):
@@ -304,6 +310,70 @@ public final class SpaceWeatherClient {
             snap.cloudsFetchedAt = now
         }
         return snap
+    }
+
+    /// Observing weather and nearby cloud forecasts — refreshed every 2 hours (they're model runs
+    /// that update a few times a day), and kept from `previous` when that's recent and for the same places.
+    struct WeatherExtras {
+        var weather: Result<[WeatherPoint], Error>?
+        var nearby: Result<[SpotClouds], Error>?
+        var key: String
+        /// What to keep when nothing new was fetched (or the fetch failed): the previous forecast,
+        /// but only if it was for the same place(s).
+        var previousWeather: [WeatherPoint]
+        var previousWeatherAt: Date?
+        var previousNearby: [SpotClouds]
+        var previousNearbyAt: Date?
+    }
+
+    func fetchWeatherExtras(location: ObserverLocation, previous: SpaceWeatherSnapshot?, spots: [Spot], now: Date) async -> WeatherExtras {
+        let sameLocation = previous?.location == location
+        let key = NearbySky.key(home: location, spots: spots)
+        let weatherFresh = sameLocation && !(previous?.weather.isEmpty ?? true)
+            && (previous?.weatherFetchedAt.map { now.timeIntervalSince($0) < 2 * 3600 } ?? false)
+        let nearbyFresh = previous?.nearbyKey == key && !(previous?.nearby.isEmpty ?? true)
+            && (previous?.nearbyFetchedAt.map { now.timeIntervalSince($0) < 2 * 3600 } ?? false)
+        async let weather = attempt { () async throws -> [WeatherPoint]? in
+            weatherFresh ? nil : try await self.fetchWeather(location: location)
+        }
+        async let nearby = attempt { () async throws -> [SpotClouds]? in
+            if nearbyFresh { return nil }
+            var places = NearbySky.places(around: location, spots: spots)
+            let clouds = try await self.fetchClouds(places: places.map { ($0.latitude, $0.longitude) })
+            for i in places.indices { places[i].clouds = clouds[i] }
+            return places
+        }
+        func unwrap<T>(_ r: Result<T?, Error>) -> Result<T, Error>? {
+            switch r {
+            case .success(let v?): return .success(v)
+            case .success(nil): return nil
+            case .failure(let e): return .failure(e)
+            }
+        }
+        let keepNearby = previous?.nearbyKey == key
+        return WeatherExtras(weather: unwrap(await weather), nearby: unwrap(await nearby), key: key,
+                             previousWeather: sameLocation ? previous?.weather ?? [] : [],
+                             previousWeatherAt: sameLocation ? previous?.weatherFetchedAt : nil,
+                             previousNearby: keepNearby ? previous?.nearby ?? [] : [],
+                             previousNearbyAt: keepNearby ? previous?.nearbyFetchedAt : nil)
+    }
+
+    func apply(_ extras: WeatherExtras, to snap: inout SpaceWeatherSnapshot) {
+        snap.weather = extras.previousWeather
+        snap.weatherFetchedAt = extras.previousWeatherAt
+        snap.nearby = extras.previousNearby
+        snap.nearbyFetchedAt = extras.previousNearbyAt
+        snap.nearbyKey = extras.previousNearby.isEmpty ? nil : extras.key
+        switch extras.weather {
+        case .success(let points)?: snap.weather = points; snap.weatherFetchedAt = snap.fetchedAt
+        case .failure(let error)?: snap.errors[Feed.weather.rawValue] = describe(error)
+        case nil: break
+        }
+        switch extras.nearby {
+        case .success(let places)?: snap.nearby = places; snap.nearbyKey = extras.key; snap.nearbyFetchedAt = snap.fetchedAt
+        case .failure(let error)?: snap.errors[Feed.nearby.rawValue] = describe(error)
+        case nil: break
+        }
     }
 
     /// CME predictions change slowly: refresh every 3 hours, and after a failure wait 30 minutes

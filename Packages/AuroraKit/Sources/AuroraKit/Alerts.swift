@@ -84,6 +84,25 @@ public struct AlertSettings: Codable, Hashable {
     public var skipWhenCloudy = false
     public var cloudLimit = 85.0
 
+    // Stargazing & extras
+    /// Your favourite observing places (their clouds are checked too).
+    public var spots: [Spot] = []
+    /// How dark your usual sky is (sets meteor rates and the stargazing advice).
+    public var skyQuality: SkyQuality = .suburban
+    public var useFahrenheit = true
+    /// Notify on the afternoon of a good meteor shower peak.
+    public var meteorAlerts = true
+    /// Notify 10 minutes before bright, high ISS passes.
+    public var issAlerts = true
+    /// Only passes that climb at least this high (°).
+    public var issMinPeak = 30.0
+    /// A summary of tonight at `digestHour`:`digestMinute` each day.
+    public var digestEnabled = true
+    public var digestHour = 16
+    public var digestMinute = 0
+    /// A short "last night" note in the morning when something happened.
+    public var recapEnabled = true
+
     public init() {}
 
     public init(from decoder: Decoder) throws {
@@ -121,6 +140,16 @@ public struct AlertSettings: Codable, Hashable {
         quietEndHour = v(.quietEndHour, d.quietEndHour)
         skipWhenCloudy = v(.skipWhenCloudy, d.skipWhenCloudy)
         cloudLimit = v(.cloudLimit, d.cloudLimit)
+        spots = v(.spots, d.spots)
+        skyQuality = v(.skyQuality, d.skyQuality)
+        useFahrenheit = v(.useFahrenheit, d.useFahrenheit)
+        meteorAlerts = v(.meteorAlerts, d.meteorAlerts)
+        issAlerts = v(.issAlerts, d.issAlerts)
+        issMinPeak = v(.issMinPeak, d.issMinPeak)
+        digestEnabled = v(.digestEnabled, d.digestEnabled)
+        digestHour = v(.digestHour, d.digestHour)
+        digestMinute = v(.digestMinute, d.digestMinute)
+        recapEnabled = v(.recapEnabled, d.recapEnabled)
     }
 }
 
@@ -255,7 +284,14 @@ public enum AlertEngine {
 
         func cloudNote(_ cover: Double?) -> String {
             guard let cover else { return "" }
-            return " Clouds ~\(Int(cover))%."
+            var note = " Clouds ~\(Int(cover))%."
+            // Cloudy here? Say where it's clearer within ~2 hours' drive.
+            let window = DateInterval(start: now, duration: 3 * 3600)
+            if let clearer = NearbySky.clearer(than: Outlook.meanCloudCover(in: window, clouds: snapshot.clouds) ?? cover,
+                                               places: snapshot.nearby, window: window) {
+                note += " Clearer \(clearer.spot.label) (~\(Int(clearer.meanCloud))%)."
+            }
+            return note
         }
 
         // MARK: Forecast alerts — early (2–3 days), tomorrow, tonight

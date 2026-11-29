@@ -9,3 +9,4 @@ build/
 Payload/
 *.ipa
 watcher-state/
+.claude/worktrees/

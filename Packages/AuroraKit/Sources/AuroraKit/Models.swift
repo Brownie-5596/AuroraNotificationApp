@@ -293,6 +293,13 @@ public struct SpaceWeatherSnapshot: Codable {
     }
     public var clouds: [CloudPoint] = []
     public var cloudsFetchedAt: Date?
+    /// Observing weather (temperature, wind chill, humidity, dew, wind, jet stream).
+    public var weather: [WeatherPoint] = []
+    public var weatherFetchedAt: Date?
+    /// Cloud forecasts for places around home and your saved spots.
+    public var nearby: [SpotClouds] = []
+    public var nearbyKey: String?
+    public var nearbyFetchedAt: Date?
     public var outlookFetchedAt: Date?
     /// When the 7-day history feeds were last downloaded.
     public var historyFetchedAt: Date?
@@ -342,6 +349,11 @@ public struct SpaceWeatherSnapshot: Codable {
         cmeError = v(.cmeError, nil)
         clouds = v(.clouds, [])
         cloudsFetchedAt = v(.cloudsFetchedAt, nil)
+        weather = v(.weather, [])
+        weatherFetchedAt = v(.weatherFetchedAt, nil)
+        nearby = v(.nearby, [])
+        nearbyKey = v(.nearbyKey, nil)
+        nearbyFetchedAt = v(.nearbyFetchedAt, nil)
         outlookFetchedAt = v(.outlookFetchedAt, nil)
         historyFetchedAt = v(.historyFetchedAt, nil)
         errors = v(.errors, [:])
