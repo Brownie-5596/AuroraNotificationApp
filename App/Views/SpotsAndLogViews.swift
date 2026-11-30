@@ -101,6 +101,7 @@ struct SpotsView: View {
             SpotPicker(center: CLLocationCoordinate2D(latitude: model.location.latitude, longitude: model.location.longitude)) { spot in
                 model.settings.spots.append(spot)
             }
+            .redLightAware()
         }
     }
 
@@ -249,13 +250,14 @@ struct ReportCardSection: View {
                         .font(.caption.weight(.semibold))
                     Button("Use my own thresholds") { model.applyCalibration(suggestion.offset) }
                         .buttonStyle(.borderedProminent)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             if let offset = model.location.kpOffset, offset != 0 {
                 HStack {
                     Text("Personal adjustment: \(String(format: "%+.2f", offset)) Kp").font(.caption)
                     Spacer()
-                    Button("Reset") { model.applyCalibration(nil) }.font(.caption)
+                    Button("Reset") { model.applyCalibration(nil) }.font(.caption).buttonStyle(.borderless)
                 }
             }
             ForEach(model.sightings.prefix(20)) { s in
@@ -272,7 +274,7 @@ struct ReportCardSection: View {
             Text("Logging what you saw (and didn't) lets the app learn your sky and adjust the Kp it says you need.")
         }
         .listRowBackground(Theme.card)
-        .sheet(isPresented: $logging) { SightingSheet() }
+        .sheet(isPresented: $logging) { SightingSheet().redLightAware() }
     }
 
     func stat(_ title: String, _ hits: Int, _ total: Int, _ meaning: String) -> some View {

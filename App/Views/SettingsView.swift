@@ -381,7 +381,7 @@ struct SettingsView: View {
                     HStack {
                         Text("Your Kp adjustment: \(String(format: "%+.2f", offset))")
                         Spacer()
-                        Button("Reset") { model.applyCalibration(nil) }
+                        Button("Reset") { model.applyCalibration(nil) }.buttonStyle(.borderless)
                     }
                 }
             }

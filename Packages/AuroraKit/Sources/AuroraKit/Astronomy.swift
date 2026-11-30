@@ -166,11 +166,14 @@ public enum Geomagnetic {
     public static func auroraElevation(kp: Double, location: ObserverLocation) -> (bottom: Double, top: Double)? {
         let distance = (ovalEdge(kp: kp) - location.geomagneticLatitude) * 111.2
         guard distance > 0 else { return (90, 90) }
-        func elevation(height: Double) -> Double {
-            atan2(height - distance * distance / (2 * 6371), distance) * 180 / .pi
-        }
-        let top = elevation(height: 250)
-        return top > 0 ? (max(elevation(height: 110), 0), top) : nil
+        let top = elevation(distanceKm: distance, height: 250)
+        return top > 0 ? (max(elevation(distanceKm: distance, height: 110), 0), top) : nil
+    }
+
+    /// Elevation (degrees) of something `height` km up and `distanceKm` away along the ground,
+    /// allowing for Earth's curvature.
+    public static func elevation(distanceKm: Double, height: Double) -> Double {
+        atan2(height - distanceKm * distanceKm / (2 * 6371), distanceKm) * 180 / .pi
     }
 }
 

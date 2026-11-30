@@ -2,7 +2,6 @@ import Foundation
 
 // MARK: - Solar wind (measured at the L1 point, ~1.5 million km sunward of Earth)
 
-/// One minute of interplanetary magnetic field (IMF) data. GSM coordinates.
 /// Anything with a timestamp (lets feed helpers work on several sample types).
 public protocol TimeStamped {
     var time: Date { get }
@@ -10,6 +9,18 @@ public protocol TimeStamped {
 
 extension MagSample: TimeStamped {}
 extension PlasmaSample: TimeStamped {}
+extension CloudPoint: TimeStamped {}
+extension WeatherPoint: TimeStamped {}
+
+extension Array where Element: TimeStamped {
+    /// The sample closest to `date`, if one is within `tolerance` (hourly forecasts: 90 min).
+    public func nearest(to date: Date, within tolerance: TimeInterval = 90 * 60) -> Element? {
+        self.min(by: { abs($0.time.timeIntervalSince(date)) < abs($1.time.timeIntervalSince(date)) })
+            .flatMap { abs($0.time.timeIntervalSince(date)) <= tolerance ? $0 : nil }
+    }
+}
+
+/// One minute of interplanetary magnetic field (IMF) data. GSM coordinates.
 
 public struct MagSample: Codable, Hashable {
     public var time: Date
@@ -185,9 +196,7 @@ public struct OvationLocal: Codable, Hashable {
     /// whose lower border is ~110 km up. 90 when the edge is overhead or south of you.
     public var edgeElevation: Double? {
         guard let d = edgeDistanceKm else { return nil }
-        if d <= 0 { return 90 }
-        let h = 110.0, r = 6371.0
-        return atan2(h - d * d / (2 * r), d) * 180 / .pi
+        return d <= 0 ? 90 : Geomagnetic.elevation(distanceKm: d, height: 110)
     }
 }
 
@@ -320,6 +329,9 @@ public struct SpaceWeatherSnapshot: Codable {
     public var outlookFetchedAt: Date?
     /// When the 7-day history feeds were last downloaded.
     public var historyFetchedAt: Date?
+    /// When optional feeds were last attempted (successfully or not), so a failing source is
+    /// retried every 30 minutes rather than on every check.
+    public var triedAt: [String: Date] = [:]
     /// Feed name -> error message for feeds that failed this refresh.
     public var errors: [String: String] = [:]
 
@@ -379,6 +391,7 @@ public struct SpaceWeatherSnapshot: Codable {
         nearbyFetchedAt = v(.nearbyFetchedAt, nil)
         outlookFetchedAt = v(.outlookFetchedAt, nil)
         historyFetchedAt = v(.historyFetchedAt, nil)
+        triedAt = v(.triedAt, [:])
         errors = v(.errors, [:])
     }
 

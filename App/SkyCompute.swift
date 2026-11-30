@@ -34,9 +34,9 @@ enum SkyCompute {
 
     /// Visible passes of the bright satellites we have orbits for, soonest first.
     static func passes(snapshot: SpaceWeatherSnapshot, location: ObserverLocation, from: Date, hours: Double) -> [SatellitePass] {
-        snapshot.tles.flatMap { tle -> [SatellitePass] in
-            let magnitude = SpaceWeatherClient.brightSatellites.first { $0.id == tle.catalogNumber }?.standardMagnitude ?? -1.8
-            return SatellitePasses.passes(for: tle, location: location, from: from, hours: hours, standardMagnitude: magnitude)
+        snapshot.tles.filter { from.timeIntervalSince($0.epoch) < SatellitePasses.maxElementAge }.flatMap { tle -> [SatellitePass] in
+            SatellitePasses.passes(for: tle, location: location, from: from, hours: hours,
+                                   standardMagnitude: SpaceWeatherClient.standardMagnitude(catalogNumber: tle.catalogNumber))
         }
         .filter(\.isVisible)
         .sorted { $0.rise < $1.rise }

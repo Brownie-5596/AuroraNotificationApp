@@ -164,6 +164,14 @@ public struct ReportCard: Codable, Hashable {
         func maxKp(_ start: Date, _ end: Date) -> Double? {
             kp.filter { $0.end > start && $0.time < end }.map(\.kp).max()
         }
+        // A night can get an early, a day-before and a tonight alert (plus upgrades): judge each
+        // night once, by its latest forecast.
+        var latestForecast: [Date: AuroraAlert] = [:]
+        for alert in history where alert.date >= cutoff && [.forecastTonight, .forecastTomorrow, .forecastEarly].contains(alert.kind) {
+            guard let (night, _) = forecastInfo(alert, location: location) else { continue }
+            if latestForecast[night].map({ alert.date >= $0.date }) ?? true { latestForecast[night] = alert }
+        }
+        let judged = Set(latestForecast.values.map(\.id))
         for alert in history where alert.date >= cutoff {
             switch alert.kind {
             case .bzSouth, .shock, .activity, .goes, .ground:
@@ -176,7 +184,7 @@ public struct ReportCard: Codable, Hashable {
                 if hit == true { rtHit += 1 }
                 lines.append(Line(alert: alert, kpAfter: after, hit: hit))
             case .forecastTonight, .forecastTomorrow, .forecastEarly:
-                guard let (nightOf, forecastKp) = forecastInfo(alert, location: location),
+                guard judged.contains(alert.id), let (nightOf, forecastKp) = forecastInfo(alert, location: location),
                       let dark = Sky.darkWindow(nightOf: nightOf, location: location, sunAltitude: -6), dark.end <= now else { continue }
                 let actual = maxKp(dark.start, dark.end)
                 let hit = actual.map { $0 >= forecastKp - 1 }

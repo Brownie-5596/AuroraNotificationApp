@@ -599,6 +599,9 @@ public struct SatellitePass: Codable, Hashable, Identifiable {
 }
 
 public enum SatellitePasses {
+    /// Orbits older than this drift too far (the ISS also re-boosts) to trust pass times.
+    public static let maxElementAge: TimeInterval = 4 * 86400
+
     /// Every pass that is above `minAltitude` (degrees) at some point between `from` and
     /// `hours` later, in time order. Passes already under way at `from`, or still going at the
     /// end, are included whole. Returns nothing (rather than failing) for an unusable TLE or
@@ -771,6 +774,11 @@ private func boundary(between inside: Date, and outside: Date, _ test: (Date) ->
 extension SpaceWeatherClient {
     /// Satellites bright enough to be worth a notification, with their standard magnitudes
     /// (at 1000 km, half lit) from Heavens-Above.
+    /// Standard magnitude for a satellite we know (ISS-like −1.8 otherwise).
+    public static func standardMagnitude(catalogNumber: Int) -> Double {
+        brightSatellites.first { $0.id == catalogNumber }?.standardMagnitude ?? -1.8
+    }
+
     public static let brightSatellites: [(id: Int, name: String, standardMagnitude: Double)] = [
         (25544, "ISS", -1.8),
         (48274, "Tiangong", 0.0),

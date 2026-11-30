@@ -291,6 +291,16 @@ public struct StargazingNight: Codable, Hashable {
     public var darkMinutes: Int
     public var moonIllumination: Double
     public var milkyWay: MilkyWayWindow?
+    /// Tonight's properly dark hours (nautical dusk to dawn).
+    public var dark: DateInterval?
+
+    /// The hours to talk about: the best stretch, or — on a hopeless (e.g. overcast) night — the
+    /// rest of the dark hours, never the daytime before them.
+    public func focusWindow(now: Date) -> DateInterval {
+        if let best { return best }
+        if let dark, dark.end > now { return DateInterval(start: max(dark.start, now), end: dark.end) }
+        return DateInterval(start: now, duration: 3 * 3600)
+    }
 
     public var verdict: String {
         switch score {
@@ -314,7 +324,7 @@ public enum Stargazing {
         let cal = location.calendar
         guard let sunset = sky.sunset ?? sky.civilDusk, let sunrise = sky.sunrise ?? sky.civilDawn else {
             return StargazingNight(nightOf: nightOf, hours: [], best: nil, score: 0, darkMinutes: 0,
-                                   moonIllumination: sky.moonIllumination, milkyWay: nil)
+                                   moonIllumination: sky.moonIllumination, milkyWay: nil, dark: nil)
         }
         let illumination = sky.moonIllumination
         var t = cal.dateInterval(of: .hour, for: sunset)?.start ?? sunset
@@ -323,7 +333,7 @@ public enum Stargazing {
             let mid = t.addingTimeInterval(1800)
             let twilight = Sky.Twilight(sunAltitude: Sky.sunAltitude(at: mid, for: location))
             let cloud = Outlook.cloudCover(at: mid, clouds: snapshot.clouds)
-            let weather = nearest(snapshot.weather, to: mid)
+            let weather = snapshot.weather.nearest(to: mid)
             let moonAlt = Sky.moonAltitude(at: mid, for: location)
             let dark: Double
             switch twilight {
@@ -367,8 +377,12 @@ public enum Stargazing {
             guard let s = sky.astronomicalDusk, let e = sky.astronomicalDawn, e > s else { return 0 }
             return Int(e.timeIntervalSince(s) / 60)
         }()
+        let dark: DateInterval? = {
+            guard let s = sky.nauticalDusk, let e = sky.nauticalDawn, e > s else { return nil }
+            return DateInterval(start: s, end: e)
+        }()
         return StargazingNight(nightOf: nightOf, hours: hours, best: best, score: bestScore, darkMinutes: darkMinutes,
-                               moonIllumination: illumination, milkyWay: milkyWay(nightOf: nightOf, location: location))
+                               moonIllumination: illumination, milkyWay: milkyWay(nightOf: nightOf, location: location), dark: dark)
     }
 
     /// The Milky Way's core above 5° while the sun is below −15°, if it gets that high tonight.
@@ -395,13 +409,8 @@ public enum Stargazing {
                               moonInterferes: moonMinutes * 2 > minutes)
     }
 
-    static func nearest(_ points: [WeatherPoint], to date: Date) -> WeatherPoint? {
-        points.min(by: { abs($0.time.timeIntervalSince(date)) < abs($1.time.timeIntervalSince(date)) })
-            .flatMap { abs($0.time.timeIntervalSince(date)) <= 90 * 60 ? $0 : nil }
-    }
-
     /// Current (or nearest-hour) observing weather.
     public static func weather(at date: Date, snapshot: SpaceWeatherSnapshot) -> WeatherPoint? {
-        nearest(snapshot.weather, to: date)
+        snapshot.weather.nearest(to: date)
     }
 }

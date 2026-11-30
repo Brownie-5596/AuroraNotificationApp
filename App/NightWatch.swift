@@ -138,6 +138,10 @@ final class NightWatch: ObservableObject {
         guard !outing, device.batteryState == .unplugged, device.batteryLevel >= 0, device.batteryLevel < 0.1 else { return false }
         stop()
         Store.shared.log("Night Watch paused: battery \(Int(device.batteryLevel * 100))%")
+        // Say so at most every 6 hours (opening the app on a low battery would repeat it).
+        let lastNote = UserDefaults.standard.object(forKey: "batteryPauseNotified") as? Date ?? .distantPast
+        guard Date().timeIntervalSince(lastNote) > 6 * 3600 else { return true }
+        UserDefaults.standard.set(Date(), forKey: "batteryPauseNotified")
         let content = UNMutableNotificationContent()
         content.title = "🔋 Night Watch paused"
         content.body = "Battery is at \(Int(device.batteryLevel * 100))%. Open the app after charging to resume real-time checks."
@@ -149,6 +153,7 @@ final class NightWatch: ObservableObject {
         guard isRunning else { return }
         // Started just for an outing that has now ended.
         if !enabled && !outing {
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["live-status"])
             stop()
             return
         }

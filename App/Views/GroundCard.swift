@@ -131,7 +131,7 @@ struct QuickActions: View {
             .buttonStyle(.bordered)
         }
         .font(.subheadline)
-        .sheet(isPresented: $logging) { SightingSheet() }
+        .sheet(isPresented: $logging) { SightingSheet().redLightAware() }
     }
 }
 
@@ -143,7 +143,7 @@ struct LastNightCard: View {
     var body: some View {
         Card(title: "Last night", systemImage: "sunrise") {
             Text(recap.text(location: location)).font(.subheadline)
-            if recap.isNotable(location) {
+            if recap.isNotable(location) && recap.alertsSent == 0 {
                 Text("Missed it? Turn on Night Watch or the GitHub watcher for real-time alerts, and log what you saw (or didn't) to tune your thresholds.")
                     .font(.caption).foregroundStyle(.secondary)
             }

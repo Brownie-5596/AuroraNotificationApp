@@ -5,7 +5,7 @@ public enum AlertKind: String, Codable, CaseIterable {
     case cmeArrival, cmeSoon
     case bzSouth, shock, activity, goes, ground
     case flare, noaa, test
-    case recap, digest, meteor, satellite
+    case recap, meteor, satellite
 
     public var group: String {
         switch self {
@@ -15,7 +15,7 @@ public enum AlertKind: String, Codable, CaseIterable {
         case .flare: return "sun"
         case .noaa: return "noaa"
         case .test: return "test"
-        case .recap, .digest: return "summary"
+        case .recap: return "summary"
         case .meteor, .satellite: return "sky"
         }
     }
@@ -593,7 +593,9 @@ public enum AlertEngine {
         var plans: [PlannedAlert] = []
 
         func add(_ key: String, _ fireDate: Date, _ value: Double, _ alert: AuroraAlert) {
-            guard fireDate > now.addingTimeInterval(60) else { return }
+            // Keep reminders that are about to go off: the scheduler leaves an already-booked one
+            // in place, so a check in its last minute must not drop it.
+            guard fireDate > now else { return }
             if let until = state.snoozedUntil, fireDate < until { return }
             if let rec = state.sent[key], value < rec.value + 1 { return }
             plans.append(PlannedAlert(key: key, fireDate: fireDate, value: value, alert: alert))
@@ -647,12 +649,13 @@ public enum AlertEngine {
         // Bright, high satellite passes: 10 minutes' warning.
         if settings.issAlerts {
             var count = 0
-            for tle in snapshot.tles {
-                let magnitude = SpaceWeatherClient.brightSatellites.first { $0.id == tle.catalogNumber }?.standardMagnitude ?? -1.8
+            for tle in snapshot.tles where now.timeIntervalSince(tle.epoch) < SatellitePasses.maxElementAge {
+                let magnitude = SpaceWeatherClient.standardMagnitude(catalogNumber: tle.catalogNumber)
                 guard magnitude <= 0.5 else { continue } // Hubble is too faint to be worth a notification
                 for pass in SatellitePasses.passes(for: tle, location: loc, from: now, hours: 48, standardMagnitude: magnitude)
                 where pass.isVisible && (pass.visiblePeakAltitude ?? pass.peakAltitude) >= settings.issMinPeak && count < 6 {
                     guard let start = pass.visibleStart else { continue }
+                    if settings.quietHoursEnabled && isQuietHour(start, settings) { continue }
                     let key = "pass-\(tle.catalogNumber)-\(Int(start.timeIntervalSince1970 / 60))"
                     let alert = AuroraAlert(id: key, date: now, kind: .satellite, title: "🛰️ \(pass.name) in 10 minutes",
                                             body: pass.summary(timeZone: tz) + ". It looks like a bright, steady star moving across the sky — no blinking lights.",

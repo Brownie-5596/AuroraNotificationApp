@@ -93,6 +93,7 @@ jobs:
           shot tool-compass stars "" 15 -openTool compass
           shot tool-exposure stars "" 10 -openTool exposure
           shot tool-polar stars "" 10 -openTool polar
+          shot stars-redlight stars "" 15 -redLight YES
           shot alerts alerts "" 10
           shot alerts-report alerts "" 10 -alertsSection 2
           shot settings settings "" 10

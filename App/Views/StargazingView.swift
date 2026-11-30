@@ -29,8 +29,8 @@ struct StargazingView: View {
                                 MeteorsCard(tonight: model.sky.meteorsTonight, outlook: model.sky.meteorOutlook, settings: model.settings).id("meteors")
                                 MilkyWayCard(window: model.stargazing?.milkyWay, location: model.location)
                                 EventsCard(events: model.sky.events, location: model.location).id("events")
-                                ClearerSpotsCard(snapshot: snapshot, location: model.location, window: model.stargazing?.best)
-                                ToolsCard(location: model.location, planets: model.sky.planets).id("tools")
+                                ClearerSpotsCard(snapshot: snapshot, location: model.location, window: model.stargazing?.focusWindow(now: Date()))
+                                ToolsCard(location: model.location, planets: model.sky.planets, nowcast: model.nowcast).id("tools")
                             }
                         } else {
                             ProgressView("Loading…").padding(.top, 80)
@@ -78,7 +78,7 @@ struct TonightStarsCard: View {
     var body: some View {
         let loc = settings.location
         let lt = LocalTime(tz: loc.timeZone)
-        let window = night.best ?? DateInterval(start: Date(), duration: 3 * 3600)
+        let window = night.focusWindow(now: Date())
         let clouds = Outlook.meanCloudCover(in: window, clouds: snapshot.clouds)
         let weather = Stargazing.weather(at: window.start.addingTimeInterval(1800), snapshot: snapshot)
         Card(title: "Tonight's sky", systemImage: "sparkles", info: .stargazing) {
@@ -403,12 +403,13 @@ struct EventsCard: View {
 struct ToolsCard: View {
     var location: ObserverLocation
     var planets: [PlanetNight]
+    var nowcast: Nowcast?
     @AppStorage("redLight") private var redLight = false
 
     var body: some View {
         Card(title: "Tools", systemImage: "wrench.and.screwdriver") {
             NavigationLink {
-                WhereToLookView(title: "Find it", targets: SkyTargets.now(location: location, planets: planets))
+                WhereToLookView(title: "Find it", targets: SkyTargets.now(location: location, planets: planets, nowcast: nowcast))
             } label: { toolRow("location.north.line", "Find it in the sky", "Compass to the Moon, planets, Polaris and the aurora") }
             NavigationLink { ExposureCalculatorView() } label: {
                 toolRow("camera.aperture", "Exposure calculator", "Longest shutter before stars trail, plus starting settings")

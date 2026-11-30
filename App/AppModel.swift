@@ -96,7 +96,8 @@ final class AppModel: ObservableObject {
     func apply(snapshot: SpaceWeatherSnapshot, state: AlertState) {
         self.snapshot = snapshot
         history = state.history.reversed()
-        updateOuting(from: state)
+        // The store, not `state`: a snooze or "I'm back" tapped during the check is newer.
+        updateOuting(from: Store.shared.alertState)
         recompute()
     }
 
@@ -121,15 +122,19 @@ final class AppModel: ObservableObject {
 
     /// Planets, satellite passes, sky events and meteors: computed off the main thread, at most
     /// every 15 minutes unless the night, place or settings change.
-    private func recomputeSky(snapshot: SpaceWeatherSnapshot, nightOf: Date, now: Date, force: Bool = false) {
+    private func recomputeSky(snapshot: SpaceWeatherSnapshot, nightOf: Date, now: Date) {
         let s = settings
         let key = "\(nightOf.timeIntervalSince1970)|\(s.location.latitude),\(s.location.longitude)|\(s.skyQuality.rawValue)|\(snapshot.tles.map(\.epoch.timeIntervalSince1970))"
-        guard force || key != skyKey || now.timeIntervalSince(skyComputedAt) > 15 * 60 else { return }
+        guard key != skyKey || now.timeIntervalSince(skyComputedAt) > 15 * 60 else { return }
         skyKey = key
         skyComputedAt = now
         Task.detached(priority: .utility) {
             let result = SkyCompute.compute(snapshot: snapshot, settings: s, nightOf: nightOf, now: now)
-            await MainActor.run { AppModel.shared.sky = result }
+            await MainActor.run {
+                // A slower, older computation must not overwrite a newer one.
+                let model = AppModel.shared
+                if model.skyKey == key { model.sky = result }
+            }
         }
     }
 

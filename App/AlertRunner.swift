@@ -42,9 +42,13 @@ enum AlertRunner {
         state.snoozedUntil = latest.snoozedUntil
         state.outSince = latest.outSince
         state.outUntil = latest.outUntil
+        // …and nothing booked for before a snooze that was just tapped.
+        let snoozeEnd = state.isSnoozed(now: Date()) ? state.snoozedUntil : nil
+        let plansToBook = plans.filter { plan in snoozeEnd.map { plan.fireDate >= $0 } ?? true }
+        state.planned = state.planned.filter { entry in snoozeEnd.map { entry.value.fireDate >= $0 } ?? true }
         store.alertState = state
         for alert in alerts { await Notifier.post(alert) }
-        await Notifier.schedule(plans)
+        await Notifier.schedule(plansToBook)
 
         // Housekeeping after the alerts are out (all quick, local).
         let nowcast = Outlook.nowcast(snapshot: snapshot, location: settings.location, goesThreshold: settings.goesJump,
@@ -53,9 +57,10 @@ enum AlertRunner {
         await AppHealth.scheduleDigests(snapshot: snapshot, settings: settings) { nightOf in
             SkyCompute.digestExtras(snapshot: snapshot, settings: settings, nightOf: nightOf)
         }
-        let today = Calendar.current.startOfDay(for: Date())
-        if (UserDefaults.standard.object(forKey: "expiryScheduledFor") as? Date) != today {
-            UserDefaults.standard.set(today, forKey: "expiryScheduledFor")
+        // Re-book expiry reminders whenever the signature changes (e.g. after a SideStore refresh).
+        let expiryKey = AppHealth.signatureExpiry?.timeIntervalSince1970 ?? 0
+        if UserDefaults.standard.double(forKey: "expiryScheduledFor") != expiryKey {
+            UserDefaults.standard.set(expiryKey, forKey: "expiryScheduledFor")
             await AppHealth.scheduleExpiryReminders()
         }
 
@@ -133,11 +138,20 @@ enum Notifier {
     /// the app doesn't run again before then.
     static func schedule(_ plans: [PlannedAlert]) async {
         let center = UNUserNotificationCenter.current()
-        let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("plan-") }
-        center.removePendingNotificationRequests(withIdentifiers: pending)
+        let pending = await center.pendingNotificationRequests().filter { $0.identifier.hasPrefix("plan-") }
+        let wanted = Dictionary(plans.map { ($0.notificationID, $0) }, uniquingKeysWith: { a, _ in a })
+        // Drop only what's no longer planned; leave a booked reminder alone when its time hasn't
+        // changed (re-booking one that's seconds away could make it miss).
+        center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { wanted[$0] == nil })
+        let booked = Dictionary(pending.map { ($0.identifier, $0) }, uniquingKeysWith: { a, _ in a })
         for plan in plans {
+            // Same time and same words (a forecast upgrade changes the text): keep it as booked.
+            if let existing = booked[plan.notificationID],
+               let date = (existing.trigger as? UNTimeIntervalNotificationTrigger)?.nextTriggerDate(),
+               abs(date.timeIntervalSince(plan.fireDate)) < 5,
+               existing.content.title == plan.alert.title, existing.content.body == plan.alert.body { continue }
             let interval = plan.fireDate.timeIntervalSinceNow
-            guard interval > 60 else { continue }
+            guard interval >= 1 else { continue }
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
             try? await center.add(UNNotificationRequest(identifier: plan.notificationID, content: content(plan.alert), trigger: trigger))
         }

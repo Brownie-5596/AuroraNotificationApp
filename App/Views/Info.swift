@@ -508,7 +508,7 @@ struct InfoButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("About \(info.title)")
-        .sheet(isPresented: $showing) { InfoSheet(info: info) }
+        .sheet(isPresented: $showing) { InfoSheet(info: info).redLightAware() }
     }
 }
 
@@ -584,7 +584,7 @@ struct GlossaryButton: View {
     var body: some View {
         Button { showing = true } label: { Image(systemName: "info.circle") }
             .accessibilityLabel("What it all means")
-            .sheet(isPresented: $showing) { GlossaryView(location: location) }
+            .sheet(isPresented: $showing) { GlossaryView(location: location).redLightAware() }
     }
 }
 

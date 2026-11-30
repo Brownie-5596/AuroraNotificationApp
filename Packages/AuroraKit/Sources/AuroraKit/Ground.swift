@@ -54,11 +54,7 @@ public struct GroundStation: Codable, Hashable, Identifiable {
 
     /// Great-circle distance to `location`, km.
     public func distanceKm(to location: ObserverLocation) -> Double {
-        let r = Double.pi / 180
-        let a = sin((location.latitude - latitude) * r / 2)
-        let b = sin((location.longitude - longitude) * r / 2)
-        let h = a * a + cos(latitude * r) * cos(location.latitude * r) * b * b
-        return 2 * 6371 * asin(min(1, h.squareRoot()))
+        NearbySky.distanceKm(latitude, longitude, location.latitude, location.longitude)
     }
 
     /// The closest observatory within `maxKm`, or nil if none is near enough to say anything local.

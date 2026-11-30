@@ -30,6 +30,13 @@ final class OrientationModel: NSObject, ObservableObject, CLLocationManagerDeleg
 
     func start() {
         manager.delegate = self
+        // True north needs location updates running on the same manager.
+        manager.desiredAccuracy = kCLLocationAccuracyKilometer
+        switch manager.authorizationStatus {
+        case .authorizedWhenInUse, .authorizedAlways: manager.startUpdatingLocation()
+        case .notDetermined: manager.requestWhenInUseAuthorization()
+        default: break
+        }
         if CLLocationManager.headingAvailable() {
             manager.headingFilter = 1
             manager.startUpdatingHeading()
@@ -49,8 +56,19 @@ final class OrientationModel: NSObject, ObservableObject, CLLocationManagerDeleg
 
     func stop() {
         manager.stopUpdatingHeading()
+        manager.stopUpdatingLocation()
         motion.stopDeviceMotionUpdates()
     }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        Task { @MainActor in
+            if status == .authorizedWhenInUse || status == .authorizedAlways { self.manager.startUpdatingLocation() }
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {}
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
         let trueHeading = newHeading.trueHeading
@@ -82,10 +100,14 @@ struct WhereToLookView: View {
                 dial(selected: selected)
                 if let target = selected { guidance(target) }
                 if targets.count > 1 {
-                    Picker("Target", selection: Binding(get: { selected?.id ?? "" }, set: { selectedID = $0 })) {
+                    let picker = Picker("Point to", selection: Binding(get: { selected?.id ?? "" }, set: { selectedID = $0 })) {
                         ForEach(targets) { Text($0.name).tag($0.id) }
                     }
-                    .pickerStyle(.segmented)
+                    if targets.count <= 4 {
+                        picker.pickerStyle(.segmented)
+                    } else {
+                        picker.pickerStyle(.menu)
+                    }
                 }
                 ForEach(targets) { t in
                     HStack {
@@ -104,7 +126,7 @@ struct WhereToLookView: View {
                 if !orientation.available {
                     Text("This device has no compass — use the directions above.").font(.caption).foregroundStyle(.orange)
                 } else if !orientation.isTrueNorth {
-                    Text("Showing magnetic north (allow location access for true north). Around Grand Forks the difference is only a few degrees.")
+                    Text("Showing magnetic north — allow location access (iOS Settings → Privacy → Location Services → Aurora Watch) for true north. The difference is a few degrees in the Midwest, more on the coasts.")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }
@@ -327,20 +349,26 @@ struct PolarAlignmentView: View {
 
 // MARK: - Red light
 
-/// Turns the whole app red so it doesn't ruin your night vision.
+/// Turns the whole app red so it doesn't ruin your night vision: everything in shades of red,
+/// with brightness kept so text and highlights stay readable.
 struct RedLightModifier: ViewModifier {
     var enabled: Bool
 
     func body(content: Content) -> some View {
-        content.overlay {
-            if enabled {
-                Color(red: 0.75, green: 0, blue: 0)
-                    .blendMode(.multiply)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-            }
-        }
+        content
+            .grayscale(enabled ? 1 : 0)
+            .colorMultiply(enabled ? Color(red: 1, green: 0.12, blue: 0.08) : .white)
     }
+}
+
+extension View {
+    /// Red light mode for sheets (they sit outside the main view, so need it applied themselves).
+    func redLightAware() -> some View { modifier(RedLightSheet()) }
+}
+
+struct RedLightSheet: ViewModifier {
+    @AppStorage("redLight") private var redLight = false
+    func body(content: Content) -> some View { content.modifier(RedLightModifier(enabled: redLight)) }
 }
 
 struct RedLightButton: View {

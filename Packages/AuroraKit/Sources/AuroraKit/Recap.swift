@@ -107,9 +107,9 @@ public enum Digest {
         }
         lines.append(starLine + ". Moon \(Int((stars.moonIllumination * 100).rounded()))%.")
 
-        if let cover = Outlook.meanCloudCover(in: stars.best ?? DateInterval(start: now, duration: 6 * 3600), clouds: snapshot.clouds) {
+        let window = stars.focusWindow(now: now)
+        if let cover = Outlook.meanCloudCover(in: window, clouds: snapshot.clouds) {
             var cloudLine = "Clouds ~\(Int(cover))%"
-            let window = stars.best ?? DateInterval(start: now, duration: 6 * 3600)
             if let clearer = NearbySky.clearer(than: cover, places: snapshot.nearby, window: window) {
                 cloudLine += " (clearer \(clearer.spot.label), ~\(Int(clearer.meanCloud))%)"
             }
@@ -119,9 +119,8 @@ public enum Digest {
         let meteors = MeteorShowers.active(nightOf: nightOf, location: loc, sky: settings.skyQuality).filter { $0.bestRate >= 4 }
         if let m = meteors.first { lines.append(MeteorShowers.summary(m, sky: settings.skyQuality, timeZone: tz)) }
 
-        if let best = stars.best ?? plan.best,
-           let w = Stargazing.weather(at: best.start.addingTimeInterval(1800), snapshot: snapshot), let t = w.temperature {
-            var line = "Around \(TimeText.time(best.start, tz)): \(WeatherFormat.temperature(t, fahrenheit: settings.useFahrenheit))"
+        if let w = Stargazing.weather(at: window.start.addingTimeInterval(1800), snapshot: snapshot), let t = w.temperature {
+            var line = "Around \(TimeText.time(window.start, tz)): \(WeatherFormat.temperature(t, fahrenheit: settings.useFahrenheit))"
             if let f = w.feelsLike, abs(f - t) >= 3 { line += ", feels like \(WeatherFormat.temperature(f, fahrenheit: settings.useFahrenheit))" }
             if w.dewRisk { line += ", dew likely" }
             lines.append(line + ".")

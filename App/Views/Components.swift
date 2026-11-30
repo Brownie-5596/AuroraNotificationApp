@@ -109,7 +109,7 @@ struct StatTile: View {
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 12))
         .onTapGesture { if info != nil { showingInfo = true } }
-        .sheet(isPresented: $showingInfo) { if let info { InfoSheet(info: info) } }
+        .sheet(isPresented: $showingInfo) { if let info { InfoSheet(info: info).redLightAware() } }
     }
 }
 

@@ -161,9 +161,11 @@ final class StargazingTests: XCTestCase {
         // Daylight and twilight hours score zero.
         XCTAssertEqual(night.hours.first?.score, 0)
 
-        let full = Stargazing.night(snapshot: SpaceWeatherSnapshot(fetchedAt: SWDate.utc(year: 2026, month: 11, day: 24, hour: 18)),
-                                    location: gf, nightOf: Sky.currentNightOf(now: SWDate.utc(year: 2026, month: 11, day: 24, hour: 18), location: gf),
-                                    now: SWDate.utc(year: 2026, month: 11, day: 24, hour: 18))
+        // Same clouds, full Moon: only the Moon differs.
+        var fullSnap = SpaceWeatherSnapshot(fetchedAt: SWDate.utc(year: 2026, month: 11, day: 24, hour: 18))
+        fullSnap.clouds = snap.clouds.map { CloudPoint(time: $0.time.addingTimeInterval(-14 * 86400), total: $0.total, low: $0.low, mid: $0.mid, high: $0.high) }
+        let full = Stargazing.night(snapshot: fullSnap, location: gf,
+                                    nightOf: Sky.currentNightOf(now: fullSnap.fetchedAt, location: gf), now: fullSnap.fetchedAt)
         XCTAssertGreaterThan(full.moonIllumination, 0.95)
         XCTAssertLessThan(full.score, night.score)
     }
@@ -372,5 +374,61 @@ final class StargazingTests: XCTestCase {
         // position on the sky by only ~18 arcseconds — irrelevant on a polar-scope reticle.)
         XCTAssertEqual(p.hourAngle, 22.98, accuracy: 0.06)
         XCTAssertEqual(p.poleDistance, 0.621, accuracy: 0.01)
+    }
+
+    // MARK: Review fixes
+
+    func testReminderAboutToFireIsKept() {
+        // A check 30 s before a booked reminder must keep it (it used to drop anything < 60 s away).
+        var settings = AlertSettings()
+        settings.forecastEnabled = false
+        let peakEve = SWDate.utc(year: 2026, month: 12, day: 13, hour: 21, minute: 29).addingTimeInterval(30)
+        var state = AlertState()
+        settings.skyQuality = .rural
+        let plans = AlertEngine.plan(snapshot: SpaceWeatherSnapshot(fetchedAt: peakEve), settings: settings, state: &state, now: peakEve)
+        XCTAssertTrue(plans.contains { $0.key.hasPrefix("meteor-GEM") }, "\(plans.map(\.key))")
+    }
+
+    func testReportCardJudgesEachForecastNightOnce() {
+        let kp = [KpPoint(time: SWDate.utc(year: 2026, month: 11, day: 25, hour: 3), kp: 2.0, kind: .observed)]
+        let history = ["forecastEarly-2026-11-24-15", "forecastTomorrow-2026-11-24-15", "forecastTonight-2026-11-24-18"].enumerated().map { i, id in
+            AuroraAlert(id: id, date: SWDate.utc(year: 2026, month: 11, day: 22 + i, hour: 18), kind: .forecastTonight, title: "", body: "", priority: 3)
+        }
+        let card = ReportCard.make(history: history, kp: kp, location: gf, now: SWDate.utc(year: 2026, month: 11, day: 29))
+        XCTAssertEqual(card.forecastTotal, 1)
+        XCTAssertEqual(card.forecastHits, 0) // forecast 6, got 2
+        XCTAssertEqual(card.lines.first?.alert.id, "forecastTonight-2026-11-24-18")
+    }
+
+    func testGapFillReplacesEmptyPlaceholderRows() throws {
+        func row(_ m: Int, _ source: String, _ active: Bool, _ speed: String) -> String {
+            #"{"time_tag":"\#(String(format: "2026-11-30T03:%02d:00", m))","source":"\#(source)","active":\#(active),"proton_speed":\#(speed),"proton_density":5}"#
+        }
+        // The active spacecraft keeps sending rows, but with no values after minute 9.
+        let rows = (0..<20).map { row($0, "SOLAR1", true, $0 < 10 ? "400" : "null") } + (0..<20).map { row($0, "IMAP", false, "420") }
+        let (samples, source) = try FeedParser.rtswWind(Data("[\(rows.joined(separator: ","))]".utf8))
+        XCTAssertEqual(samples.count, 20)
+        XCTAssertEqual(samples.last?.speed, 420)
+        XCTAssertEqual(samples[9].speed, 400)
+        XCTAssertEqual(source, "SOLAR1, IMAP filling a gap")
+    }
+
+    func testFailingOptionalFeedsBackOff() {
+        var previous = SpaceWeatherSnapshot(fetchedAt: SWDate.utc(year: 2026, month: 11, day: 30))
+        previous.triedAt["weather"] = previous.fetchedAt
+        XCTAssertTrue(SpaceWeatherClient.recentlyTried(previous, .weather, now: previous.fetchedAt.addingTimeInterval(10 * 60)))
+        XCTAssertFalse(SpaceWeatherClient.recentlyTried(previous, .weather, now: previous.fetchedAt.addingTimeInterval(31 * 60)))
+        XCTAssertFalse(SpaceWeatherClient.recentlyTried(previous, .nearby, now: previous.fetchedAt))
+    }
+
+    func testOvercastNightFocusesOnDarkHours() {
+        let evening = SWDate.utc(year: 2026, month: 12, day: 8, hour: 20) // 2 PM CST
+        var snap = SpaceWeatherSnapshot(fetchedAt: evening)
+        snap.clouds = (0..<30).map { CloudPoint(time: evening.addingTimeInterval(Double($0) * 3600), total: 100, low: 100, mid: 0, high: 0) }
+        let night = Stargazing.night(snapshot: snap, location: gf, nightOf: Sky.currentNightOf(now: evening, location: gf), now: evening)
+        XCTAssertNil(night.best)
+        let focus = night.focusWindow(now: evening)
+        XCTAssertGreaterThan(focus.start, evening.addingTimeInterval(3 * 3600), "after dark, not this afternoon")
+        XCTAssertEqual(Sky.sunAltitude(at: focus.start, for: gf), -12, accuracy: 1)
     }
 }

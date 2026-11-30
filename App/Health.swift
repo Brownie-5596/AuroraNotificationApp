@@ -188,8 +188,6 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
         manager.desiredAccuracy = kCLLocationAccuracyKilometer
     }
 
-    var authorization: CLAuthorizationStatus { manager.authorizationStatus }
-
     /// Where you are now, as an observing location (nil if not allowed or not found).
     func currentLocation(keeping old: ObserverLocation) async -> ObserverLocation? {
         lastError = nil

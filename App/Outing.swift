@@ -130,6 +130,7 @@ enum OutingControl {
     }
 
     private static func stopOutingWatchIfNeeded() {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["live-status"])
         let watch = NightWatch.shared
         if watch.isRunning && !watch.enabled { watch.stop() }
     }

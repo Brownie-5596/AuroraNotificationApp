@@ -148,12 +148,14 @@ do {
     keep.outlook27Raw = snapshot.outlook27Raw
     keep.outlook27 = snapshot.outlook27
     keep.outlookFetchedAt = snapshot.outlookFetchedAt
-    // The ground magnetometer's last day, so each run only downloads the newest minutes and the
-    // "normal level" has a full day behind it.
-    // Nearby clouds (for "clearer 60 km N" in alerts), refreshed every 2 hours.
+    // Nearby clouds (for "clearer 60 km N" in alerts), refreshed every 2 hours, and when optional
+    // feeds were last tried (so a failing one isn't retried every 5 minutes).
     keep.nearby = snapshot.nearby
     keep.nearbyKey = snapshot.nearbyKey
     keep.nearbyFetchedAt = snapshot.nearbyFetchedAt
+    keep.triedAt = snapshot.triedAt
+    // The ground magnetometer's last day, so each run only downloads the newest minutes and the
+    // "normal level" has a full day behind it.
     keep.groundStation = snapshot.groundStation
     keep.groundMag = snapshot.groundMag.filter { now.timeIntervalSince($0.time) <= 26 * 3600 }
     stored.snapshot = keep

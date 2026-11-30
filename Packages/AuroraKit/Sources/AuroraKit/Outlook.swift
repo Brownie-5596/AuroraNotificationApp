@@ -309,8 +309,7 @@ public enum Outlook {
     }
 
     public static func cloudPoint(at date: Date, clouds: [CloudPoint]) -> CloudPoint? {
-        clouds.min(by: { abs($0.time.timeIntervalSince(date)) < abs($1.time.timeIntervalSince(date)) })
-            .flatMap { abs($0.time.timeIntervalSince(date)) <= 90 * 60 ? $0 : nil }
+        clouds.nearest(to: date)
     }
 
     public static func meanCloudCover(in window: DateInterval, clouds: [CloudPoint]) -> Double? {

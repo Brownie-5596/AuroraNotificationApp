@@ -162,6 +162,7 @@ public enum FeedParser {
                              make: ([String: Any], Date, Bool) -> T) -> (samples: [T], source: String?) where T: TimeStamped {
         var active: [T] = []
         var activeSource: String?
+        var lastActive = Date.distantPast
         var backups: [String: [([String: Any], Date)]] = [:]
         for row in rows {
             guard let time = SWDate.parse(JSONValue.string(row["time_tag"])) else { continue }
@@ -171,18 +172,19 @@ public enum FeedParser {
                 continue
             }
             if activeSource == nil { activeSource = source }
+            if JSONValue.double(row[valueKey]) != nil { lastActive = max(lastActive, time) }
             active.append(make(row, time, false))
         }
         active = dedupe(active.sorted { $0.time < $1.time }, by: \.time)
-        let lastActive = active.last?.time ?? .distantPast
         // The backup with the newest data, if it's meaningfully newer.
         guard let (name, backupRows) = backups.max(by: { ($0.value.map(\.1).max() ?? .distantPast) < ($1.value.map(\.1).max() ?? .distantPast) }),
               let newest = backupRows.map(\.1).max(), newest.timeIntervalSince(lastActive) > 3 * 60, !active.isEmpty else {
             return (active, activeSource)
         }
+        // Active rows after its last real value are empty placeholders: the backup replaces them.
         let filler = backupRows.filter { $0.1 > lastActive }.sorted { $0.1 < $1.1 }.map { make($0.0, $0.1, true) }
         let label = [activeSource, "\(name) filling a gap"].compactMap { $0 }.joined(separator: ", ")
-        return (dedupe(active + filler, by: \.time), label)
+        return (dedupe((active.filter { $0.time <= lastActive } + filler).sorted { $0.time < $1.time }, by: \.time), label)
     }
 
     public static func propagated(_ data: Data) throws -> [PropagatedSample] {
