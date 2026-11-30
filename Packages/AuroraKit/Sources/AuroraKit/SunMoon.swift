@@ -118,6 +118,12 @@ extension Sky {
         return altitude(ra: moon.ra, dec: moon.dec, date: date, latitude: location.latitude, longitude: location.longitude)
     }
 
+    /// The Moon's altitude and azimuth now (degrees, geocentric).
+    public static func moonHorizontal(at date: Date, for location: ObserverLocation) -> (altitude: Double, azimuth: Double) {
+        let (moon, _) = moonPosition(date)
+        return horizontal(ra: moon.ra, dec: moon.dec, date: date, latitude: location.latitude, longitude: location.longitude)
+    }
+
     /// Is the Moon above the horizon (accounting for refraction and its size)?
     public static func isMoonUp(at date: Date, for location: ObserverLocation) -> Bool {
         moonAboveHorizon(date, location) > 0
