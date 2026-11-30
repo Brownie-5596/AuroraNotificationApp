@@ -5,6 +5,7 @@ public enum AlertKind: String, Codable, CaseIterable {
     case cmeArrival, cmeSoon
     case bzSouth, shock, activity, goes, ground
     case flare, noaa, test
+    case recap, digest, meteor, satellite
 
     public var group: String {
         switch self {
@@ -14,6 +15,8 @@ public enum AlertKind: String, Codable, CaseIterable {
         case .flare: return "sun"
         case .noaa: return "noaa"
         case .test: return "test"
+        case .recap, .digest: return "summary"
+        case .meteor, .satellite: return "sky"
         }
     }
 }
@@ -540,6 +543,11 @@ public enum AlertEngine {
             }
         }
 
+        // MARK: Morning recap of last night
+        if let recap = recapAlert(snapshot: snapshot, settings: settings, state: &state, now: now) {
+            alerts.append(recap)
+        }
+
         state.initialized = true
         state.history.append(contentsOf: alerts)
         state.prune(now: now)
@@ -618,6 +626,21 @@ public enum AlertEngine {
                 let body = "Predicted CME arrival in ~8 h (\(TimeText.dayTime(cme.arrival, tz)), ±7 h). Watch for a jump in solar wind speed and Bt — open the app to check."
                 let alert = AuroraAlert(id: key, date: now, kind: .cmeSoon, title: "☄️ CME arrival window opening", body: body, priority: 3, tags: ["hourglass"])
                 add(key, cme.arrival.addingTimeInterval(-8 * 3600), 1, alert)
+            }
+        }
+
+        // Meteor shower peaks worth going out for: a note at 3:30 PM on the day of the peak night.
+        if settings.meteorAlerts {
+            for outlook in MeteorShowers.upcoming(from: now, location: loc, sky: settings.skyQuality)
+            where outlook.peakNight.rating >= .good && outlook.peak.timeIntervalSince(now) < 3 * 86400 {
+                let night = outlook.peakNight
+                guard let fire = cal.date(bySettingHour: 15, minute: 30, second: 0, of: night.nightOf) else { continue }
+                let key = "meteor-\(outlook.shower.id)-\(dayKey(night.nightOf, tz))"
+                var body = MeteorShowers.summary(night, sky: settings.skyQuality, timeZone: tz)
+                body += " Face away from town lights, lie back and give your eyes 20 minutes."
+                let alert = AuroraAlert(id: key, date: now, kind: .meteor, title: "☄️ \(outlook.shower.name) peak tonight",
+                                        body: body, priority: 3, tags: ["comet"])
+                add(key, fire, 1, alert)
             }
         }
 

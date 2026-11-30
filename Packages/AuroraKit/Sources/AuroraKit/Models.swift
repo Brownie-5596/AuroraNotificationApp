@@ -3,6 +3,14 @@ import Foundation
 // MARK: - Solar wind (measured at the L1 point, ~1.5 million km sunward of Earth)
 
 /// One minute of interplanetary magnetic field (IMF) data. GSM coordinates.
+/// Anything with a timestamp (lets feed helpers work on several sample types).
+public protocol TimeStamped {
+    var time: Date { get }
+}
+
+extension MagSample: TimeStamped {}
+extension PlasmaSample: TimeStamped {}
+
 public struct MagSample: Codable, Hashable {
     public var time: Date
     public var bt: Double?

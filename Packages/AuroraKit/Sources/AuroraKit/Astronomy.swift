@@ -5,9 +5,13 @@ public struct ObserverLocation: Codable, Hashable {
     public var latitude: Double
     public var longitude: Double
     public var timeZoneID: String
+    /// Your personal adjustment to the Kp needed (from your sighting log): −0.5 means you tend to
+    /// see aurora half a Kp step earlier than the textbook numbers. Nil = none.
+    public var kpOffset: Double?
 
-    public init(name: String, latitude: Double, longitude: Double, timeZoneID: String) {
+    public init(name: String, latitude: Double, longitude: Double, timeZoneID: String, kpOffset: Double? = nil) {
         self.name = name; self.latitude = latitude; self.longitude = longitude; self.timeZoneID = timeZoneID
+        self.kpOffset = kpOffset
     }
 
     public static let grandForks = ObserverLocation(
@@ -178,7 +182,7 @@ public struct VisibilityThresholds: Codable, Hashable {
     public var camera: Double
 
     public init(location: ObserverLocation) {
-        let kp = Geomagnetic.kpForOverhead(geomagneticLatitude: location.geomagneticLatitude)
+        let kp = Geomagnetic.kpForOverhead(geomagneticLatitude: location.geomagneticLatitude) + (location.kpOffset ?? 0)
         overhead = min(max(kp, 0), 9)
         horizon = min(max(kp - 1, 0), 9)
         camera = min(max(kp - 1.5, 0), 9)

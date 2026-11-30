@@ -231,11 +231,14 @@ public enum MeteorShowers {
         let cal = location.calendar
         return MeteorShower.all.compactMap { shower -> MeteorOutlook? in
             guard let peak = date(ofSolarLongitude: shower.peakSolarLongitude, after: now.addingTimeInterval(-2 * 86400)) else { return nil }
-            // The night containing the peak: before local noon it belongs to the previous evening.
-            let peakNight = Sky.currentNightOf(now: peak, location: location)
+            // A peak near dawn is best seen the night before, one in the evening that same night:
+            // try both nights around it and keep the one with more meteors.
+            let after = Sky.currentNightOf(now: peak, location: location)
+            let candidates = [cal.date(byAdding: .day, value: -1, to: after), after].compactMap { $0 }
+                .map { night(shower, nightOf: $0, location: location, sky: sky, peak: peak) }
+            guard let best = candidates.max(by: { $0.bestRate < $1.bestRate }) else { return nil }
             let window = activityWindow(shower, around: peak, calendar: cal)
-            return MeteorOutlook(shower: shower, peak: peak, activeFrom: window.start, activeUntil: window.end,
-                                 peakNight: night(shower, nightOf: peakNight, location: location, sky: sky, peak: peak))
+            return MeteorOutlook(shower: shower, peak: peak, activeFrom: window.start, activeUntil: window.end, peakNight: best)
         }
         .sorted { $0.peak < $1.peak }
     }

@@ -134,44 +134,55 @@ public enum SWDate {
 // MARK: - Feed parsers
 
 public enum FeedParser {
-    /// RTSW 1-minute magnetometer feed. Keeps only rows from the spacecraft NOAA marks as active.
+    /// RTSW 1-minute magnetometer feed: the spacecraft NOAA marks as active, with a gap at the end
+    /// (the active spacecraft drops out now and then) filled from the freshest backup spacecraft.
     public static func rtswMag(_ data: Data) throws -> (samples: [MagSample], source: String?) {
         let rows = try JSONValue.rows(data)
-        var samples: [MagSample] = []
-        var source: String?
-        samples.reserveCapacity(rows.count / 2)
-        for row in rows {
-            if let active = JSONValue.bool(row["active"]), !active { continue }
-            guard let time = SWDate.parse(JSONValue.string(row["time_tag"])) else { continue }
-            if source == nil { source = JSONValue.string(row["source"]) }
-            samples.append(MagSample(
-                time: time,
-                bt: JSONValue.double(row["bt"]),
-                bx: JSONValue.double(row["bx_gsm"]),
-                by: JSONValue.double(row["by_gsm"]),
-                bz: JSONValue.double(row["bz_gsm"])
-            ))
+        return gapFilled(rows, valueKey: "bz_gsm") { row, time, isBackup in
+            MagSample(time: time, bt: JSONValue.double(row["bt"]), bx: JSONValue.double(row["bx_gsm"]),
+                      by: JSONValue.double(row["by_gsm"]), bz: JSONValue.double(row["bz_gsm"]))
         }
-        return (dedupe(samples.sorted { $0.time < $1.time }, by: \.time), source)
     }
 
-    /// RTSW 1-minute plasma (wind) feed, active spacecraft only.
+    /// RTSW 1-minute plasma (wind) feed, active spacecraft first, gap at the end filled from a backup.
+    /// Backup rows keep only the speed: density and temperature differ a lot between spacecraft
+    /// (a jump there would look like a shock).
     public static func rtswWind(_ data: Data) throws -> (samples: [PlasmaSample], source: String?) {
         let rows = try JSONValue.rows(data)
-        var samples: [PlasmaSample] = []
-        var source: String?
-        for row in rows {
-            if let active = JSONValue.bool(row["active"]), !active { continue }
-            guard let time = SWDate.parse(JSONValue.string(row["time_tag"])) else { continue }
-            if source == nil { source = JSONValue.string(row["source"]) }
-            samples.append(PlasmaSample(
-                time: time,
-                speed: JSONValue.double(row["proton_speed"]),
-                density: JSONValue.double(row["proton_density"]),
-                temperature: JSONValue.double(row["proton_temperature"])
-            ))
+        return gapFilled(rows, valueKey: "proton_speed") { row, time, isBackup in
+            PlasmaSample(time: time, speed: JSONValue.double(row["proton_speed"]),
+                         density: isBackup ? nil : JSONValue.double(row["proton_density"]),
+                         temperature: isBackup ? nil : JSONValue.double(row["proton_temperature"]))
         }
-        return (dedupe(samples.sorted { $0.time < $1.time }, by: \.time), source)
+    }
+
+    /// Splits rows by spacecraft; returns the active one's samples, plus — if its data stops more
+    /// than 3 minutes before another spacecraft's — that spacecraft's samples after the gap.
+    static func gapFilled<T>(_ rows: [[String: Any]], valueKey: String,
+                             make: ([String: Any], Date, Bool) -> T) -> (samples: [T], source: String?) where T: TimeStamped {
+        var active: [T] = []
+        var activeSource: String?
+        var backups: [String: [([String: Any], Date)]] = [:]
+        for row in rows {
+            guard let time = SWDate.parse(JSONValue.string(row["time_tag"])) else { continue }
+            let source = JSONValue.string(row["source"]) ?? "?"
+            if JSONValue.bool(row["active"]) == false {
+                if JSONValue.double(row[valueKey]) != nil { backups[source, default: []].append((row, time)) }
+                continue
+            }
+            if activeSource == nil { activeSource = source }
+            active.append(make(row, time, false))
+        }
+        active = dedupe(active.sorted { $0.time < $1.time }, by: \.time)
+        let lastActive = active.last?.time ?? .distantPast
+        // The backup with the newest data, if it's meaningfully newer.
+        guard let (name, backupRows) = backups.max(by: { ($0.value.map(\.1).max() ?? .distantPast) < ($1.value.map(\.1).max() ?? .distantPast) }),
+              let newest = backupRows.map(\.1).max(), newest.timeIntervalSince(lastActive) > 3 * 60, !active.isEmpty else {
+            return (active, activeSource)
+        }
+        let filler = backupRows.filter { $0.1 > lastActive }.sorted { $0.1 < $1.1 }.map { make($0.0, $0.1, true) }
+        let label = [activeSource, "\(name) filling a gap"].compactMap { $0 }.joined(separator: ", ")
+        return (dedupe(active + filler, by: \.time), label)
     }
 
     public static func propagated(_ data: Data) throws -> [PropagatedSample] {

@@ -251,4 +251,102 @@ final class StargazingTests: XCTestCase {
         XCTAssertEqual(card.forecastHits, 1) // forecast 5, got 4 → within one step
         XCTAssertEqual(card.lines.count, 3)
     }
+
+    // MARK: Gap fill, recap, digest, calibration, meteor reminders
+
+    func testSolarWindGapFilledFromBackupSpacecraft() throws {
+        func row(_ t: String, _ source: String, _ active: Bool, _ speed: Double, _ density: Double) -> String {
+            #"{"time_tag":"\#(t)","source":"\#(source)","active":\#(active),"proton_speed":\#(speed),"proton_density":\#(density),"proton_temperature":50000}"#
+        }
+        var rows: [String] = []
+        for m in 0..<20 { rows.append(row(String(format: "2026-11-30T02:%02d:00", m), "SOLAR1", true, 400, 1)) }
+        for m in 0..<35 { rows.append(row(String(format: "2026-11-30T02:%02d:00", m), "IMAP", false, 410, 14)) }
+        let (samples, source) = try FeedParser.rtswWind(Data("[\(rows.joined(separator: ","))]".utf8))
+        XCTAssertEqual(samples.count, 35)
+        XCTAssertEqual(samples.last?.speed, 410)
+        XCTAssertNil(samples.last?.density, "backup density isn't mixed in")
+        XCTAssertEqual(samples[10].density, 1)
+        XCTAssertEqual(source, "SOLAR1, IMAP filling a gap")
+        // No gap: active only.
+        let (plain, plainSource) = try FeedParser.rtswWind(Data("[\(rows.prefix(20).joined(separator: ","))]".utf8))
+        XCTAssertEqual(plain.count, 20)
+        XCTAssertEqual(plainSource, "SOLAR1")
+    }
+
+    func testMorningRecap() throws {
+        // Night of Nov 19–20, 2026 (CST); Kp 4.67 around midnight.
+        let morning = SWDate.utc(year: 2026, month: 11, day: 20, hour: 15) // 9 AM CST
+        var snap = SpaceWeatherSnapshot(fetchedAt: morning)
+        snap.kpObserved = [KpPoint(time: SWDate.utc(year: 2026, month: 11, day: 20, hour: 6), kp: 4.67, kind: .observed)]
+        var settings = AlertSettings()
+        settings.noaaEnabled = false
+        settings.forecastEnabled = false
+        var state = AlertState()
+        state.initialized = true
+        let alerts = AlertEngine.evaluate(snapshot: snap, settings: settings, state: &state, now: morning)
+        let recap = try XCTUnwrap(alerts.first { $0.kind == .recap })
+        XCTAssertTrue(recap.title.contains("5-"), recap.title)
+        XCTAssertTrue(recap.body.contains("Kp peaked"))
+        // Once only.
+        XCTAssertTrue(AlertEngine.evaluate(snapshot: snap, settings: settings, state: &state, now: morning.addingTimeInterval(1800)).isEmpty)
+        // A quiet night: no note.
+        var quiet = snap
+        quiet.kpObserved = [KpPoint(time: SWDate.utc(year: 2026, month: 11, day: 20, hour: 6), kp: 1.33, kind: .observed)]
+        var fresh = AlertState()
+        fresh.initialized = true
+        XCTAssertTrue(AlertEngine.evaluate(snapshot: quiet, settings: settings, state: &fresh, now: morning).isEmpty)
+        // Not in the evening.
+        var evening = AlertState()
+        XCTAssertNil(AlertEngine.recapAlert(snapshot: snap, settings: settings, state: &evening, now: SWDate.utc(year: 2026, month: 11, day: 21, hour: 1)))
+    }
+
+    func testDigestText() {
+        let now = SWDate.utc(year: 2026, month: 12, day: 13, hour: 21) // 3 PM CST, Geminids eve
+        var snap = SpaceWeatherSnapshot(fetchedAt: now)
+        snap.kpForecast = (0..<16).map { KpPoint(time: SWDate.utc(year: 2026, month: 12, day: 13).addingTimeInterval(Double($0) * 3 * 3600), kp: 4.67, kind: .predicted) }
+        snap.weather = (0..<24).map { WeatherPoint(time: now.addingTimeInterval(Double($0) * 3600), temperature: -15, feelsLike: -24, humidity: 60, dewPoint: -20, wind: 15) }
+        var settings = AlertSettings()
+        settings.skyQuality = .rural
+        let digest = Digest.make(snapshot: snap, settings: settings, nightOf: Sky.currentNightOf(now: now, location: gf), now: now, extras: ["ISS: 6:12 PM"])
+        XCTAssertTrue(digest.title.hasPrefix("🌌 Tonight: aurora possible"), digest.title)
+        XCTAssertTrue(digest.body.contains("Aurora: Kp up to 5-"), digest.body)
+        XCTAssertTrue(digest.body.contains("Geminids"), digest.body)
+        XCTAssertTrue(digest.body.contains("feels like -11°F"), digest.body)
+        XCTAssertTrue(digest.body.hasSuffix("ISS: 6:12 PM"))
+    }
+
+    func testCalibrationFromSightings() throws {
+        let textbook = gf.visibility
+        func sighting(_ outcome: Sighting.Outcome, _ kp: Double, cloud: Double = 10) -> Sighting {
+            Sighting(date: Date(), outcome: outcome, kp: kp, bz: nil, hemiPower: nil, groundDeviation: nil, cloudCover: cloud)
+        }
+        XCTAssertNil(Calibration.suggest(sightings: [sighting(.eye, 3.0)], location: gf), "one sighting isn't enough")
+        let lower = try XCTUnwrap(Calibration.suggest(sightings: [sighting(.eye, 3.0), sighting(.eye, 3.33), sighting(.nothing, 2)], location: gf))
+        XCTAssertLessThan(lower.offset, -0.25)
+        XCTAssertEqual(lower.suggested.horizon, 3.33, accuracy: 0.2)
+        XCTAssertEqual(lower.current.horizon, textbook.horizon)
+        // Already applied: no new suggestion.
+        var adjusted = gf
+        adjusted.kpOffset = lower.offset
+        XCTAssertNil(Calibration.suggest(sightings: [sighting(.eye, 3.0), sighting(.eye, 3.33)], location: adjusted))
+        XCTAssertEqual(adjusted.visibility.horizon, textbook.horizon + lower.offset, accuracy: 0.001)
+        // Clear nights with nothing at high Kp: needs more.
+        let higher = try XCTUnwrap(Calibration.suggest(sightings: [sighting(.nothing, 5), sighting(.nothing, 5.33), sighting(.nothing, 6, cloud: 90)], location: gf))
+        XCTAssertGreaterThan(higher.offset, 0.25)
+    }
+
+    func testMeteorPeakReminderIsPlanned() throws {
+        let now = SWDate.utc(year: 2026, month: 12, day: 12, hour: 18)
+        var settings = AlertSettings()
+        settings.skyQuality = .rural
+        settings.forecastEnabled = false
+        var state = AlertState()
+        let plans = AlertEngine.plan(snapshot: SpaceWeatherSnapshot(fetchedAt: now), settings: settings, state: &state, now: now)
+        let gem = try XCTUnwrap(plans.first { $0.key.hasPrefix("meteor-GEM") }, "\(plans.map(\.key))")
+        // 3:30 PM CST on Dec 13 — the evening the peak night begins.
+        XCTAssertEqual(gem.fireDate, SWDate.utc(year: 2026, month: 12, day: 13, hour: 21, minute: 30))
+        settings.meteorAlerts = false
+        var off = AlertState()
+        XCTAssertFalse(AlertEngine.plan(snapshot: SpaceWeatherSnapshot(fetchedAt: now), settings: settings, state: &off, now: now).contains { $0.key.hasPrefix("meteor-") })
+    }
 }
