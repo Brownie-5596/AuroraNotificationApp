@@ -8,19 +8,35 @@ struct SettingsView: View {
     @State private var checkResult: String?
     @State private var nasaKey = Store.shared.nasaAPIKey
     @AppStorage("nightWatchEnabled") private var nightWatchEnabled = false
+    @AppStorage("smartNightWatch") private var smartNightWatch = true
+    @AppStorage("liveStatus") private var liveStatus = true
+    @AppStorage("watcherMonitor") private var watcherMonitor = true
+    @AppStorage("watcherRepo") private var watcherRepo = "Brownie-5596/AuroraNotificationApp"
+    @AppStorage("autoLocation") private var autoLocation = false
+    @AppStorage("redLight") private var redLight = false
     @ObservedObject private var nightWatch = NightWatch.shared
+    @ObservedObject private var locator = LocationService.shared
+    @State private var watcherStatus = AppHealth.watcherStatus
+    @State private var checkingWatcher = false
 
     private let kpChoices: [Double] = [3.0, 3.33, 3.67, 4.0, 4.33, 4.67, 5.0, 5.33, 5.67, 6.0, 6.33, 6.67, 7.0, 7.67, 8.67]
 
     var body: some View {
         NavigationStack {
             Form {
-                notificationsSection
-                backgroundSection
-                forecastSection
-                realtimeSection
-                otherSection
-                etiquetteSection
+                Group {
+                    notificationsSection
+                    summarySection
+                    backgroundSection
+                    healthSection
+                }
+                Group {
+                    forecastSection
+                    realtimeSection
+                    otherSection
+                    etiquetteSection
+                }
+                stargazingSection
                 locationSection
                 Section("Help") {
                     NavigationLink("How aurora forecasting works") { GuideView() }
@@ -101,6 +117,23 @@ struct SettingsView: View {
                     Text(error).font(.caption).foregroundStyle(.orange)
                 }
             }
+            Toggle(isOn: $smartNightWatch) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Smart Night Watch")
+                    Text("Every 10 min on hopeless nights, 15 min below 20% battery; pauses below 10%")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if nightWatch.isRunning && !nightWatch.intervalReason.isEmpty {
+                LabeledContent("Checking", value: nightWatch.intervalReason)
+            }
+            Toggle(isOn: $liveStatus) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Live status on the lock screen")
+                    Text("While \"I'm heading out\" is on: a silent notification with the latest numbers")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             LabeledContent("Last check", value: ago(Store.shared.lastCheck))
             LabeledContent("Last iOS background refresh", value: ago(Store.shared.lastBackgroundRun))
             let reminders = Store.shared.alertState.planned.count
@@ -115,6 +148,87 @@ struct SettingsView: View {
             Real-time heads-ups need the app to be running. iOS only wakes sideloaded apps every few hours at best, so turn on **Night Watch**: the app keeps running in the background (it plays silence, mixed with your music) and checks every \(Int(NightWatch.nightInterval / 60)) min after dark, \(Int(NightWatch.dayInterval / 60)) min by day. It uses extra battery — charging overnight helps. Swiping the app away or restarting the phone stops it; just open the app again.
             Also keep Background App Refresh on (iOS Settings → General) and Low Power Mode off.
             """)
+        }
+    }
+
+    var summarySection: some View {
+        Section {
+            Toggle("Daily summary of tonight", isOn: $model.settings.digestEnabled)
+            if model.settings.digestEnabled {
+                DatePicker("Time", selection: digestTime, displayedComponents: .hourAndMinute)
+            }
+            Toggle("Morning recap when something happened", isOn: $model.settings.recapEnabled)
+        } header: {
+            Text("Summaries")
+        } footer: {
+            Text("The summary covers aurora chances and best hours, stargazing, the Moon, clouds (and clearer spots nearby), meteors, ISS passes, planets and how cold it'll feel. It's booked with iOS, so it arrives even if the app is closed.")
+        }
+    }
+
+    var digestTime: Binding<Date> {
+        Binding(
+            get: { Calendar.current.date(bySettingHour: model.settings.digestHour, minute: model.settings.digestMinute, second: 0, of: Date()) ?? Date() },
+            set: { date in
+                let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+                model.settings.digestHour = c.hour ?? 16
+                model.settings.digestMinute = c.minute ?? 0
+            }
+        )
+    }
+
+    var healthSection: some View {
+        Section {
+            if let expiry = AppHealth.signatureExpiry {
+                LabeledContent("App expires", value: LocalTime(tz: .current).dayTime(expiry))
+                    .foregroundStyle(expiry.timeIntervalSinceNow < 48 * 3600 ? .orange : .primary)
+            } else {
+                LabeledContent("App expires", value: "Unknown")
+            }
+            Toggle("Watch the GitHub watcher", isOn: $watcherMonitor)
+            if watcherMonitor {
+                TextField("owner/repo", text: $watcherRepo)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .font(.caption.monospaced())
+                if let status = watcherStatus {
+                    LabeledContent("Last watcher run", value: status.lastRun.map { ago($0) } ?? (status.error ?? "Unknown"))
+                        .foregroundStyle(status.isStale() || status.failed ? .orange : .primary)
+                    if let conclusion = status.conclusion { LabeledContent("Result", value: conclusion) }
+                }
+                Button(checkingWatcher ? "Checking…" : "Check now") {
+                    Task {
+                        checkingWatcher = true
+                        watcherStatus = await AppHealth.checkWatcher(force: true)
+                        checkingWatcher = false
+                    }
+                }
+                .disabled(checkingWatcher)
+            }
+        } header: {
+            Text("Keeping alerts alive")
+        } footer: {
+            Text("You'll get a reminder a day (and 3 hours) before the app's 7-day signature runs out, and a warning if the GitHub watcher (ntfy pushes) stops running or fails — usually an expired cron-job.org token.")
+        }
+    }
+
+    var stargazingSection: some View {
+        Section {
+            Picker("Your sky", selection: $model.settings.skyQuality) {
+                ForEach(SkyQuality.allCases) { Text($0.title).tag($0) }
+            }
+            Toggle("°F (off = °C)", isOn: $model.settings.useFahrenheit)
+            Toggle("Meteor shower peak alerts", isOn: $model.settings.meteorAlerts)
+            Toggle("ISS pass alerts (10 min before)", isOn: $model.settings.issAlerts)
+            if model.settings.issAlerts {
+                Stepper("Only passes higher than \(Int(model.settings.issMinPeak))°", value: $model.settings.issMinPeak, in: 10...80, step: 10)
+            }
+            NavigationLink { SpotsView() } label: {
+                LabeledContent("Dark-sky spots", value: "\(model.settings.spots.count)")
+            }
+            Toggle("Red light mode", isOn: $redLight)
+        } header: {
+            Text("Stargazing")
+        } footer: {
+            Text("\"Your sky\" sets the meteor rates and stargazing advice: city ≈ 4.5 mag stars, suburbs 5.5, rural 6.2, very dark 6.7.")
         }
     }
 
@@ -250,7 +364,27 @@ struct SettingsView: View {
             Picker("Time zone", selection: $model.settings.location.timeZoneID) {
                 ForEach(timeZones, id: \.self) { Text($0).tag($0) }
             }
-            Button("Reset to Grand Forks, ND") { model.settings.location = .grandForks }
+            Group {
+                Button {
+                    Task {
+                        if let here = await locator.currentLocation(keeping: model.settings.location) {
+                            model.settings.location = here
+                        }
+                    }
+                } label: { Label("Use my current location", systemImage: "location.fill") }
+                if let error = locator.lastError {
+                    Text(error).font(.caption).foregroundStyle(.orange)
+                }
+                Toggle("Update when I open the app (if I've moved 25+ km)", isOn: $autoLocation)
+                Button("Reset to Grand Forks, ND") { model.settings.location = ObserverLocation.grandForks.with(kpOffset: model.settings.location.kpOffset) }
+                if let offset = model.settings.location.kpOffset, offset != 0 {
+                    HStack {
+                        Text("Your Kp adjustment: \(String(format: "%+.2f", offset))")
+                        Spacer()
+                        Button("Reset") { model.applyCalibration(nil) }
+                    }
+                }
+            }
             LabeledContent("Geomagnetic latitude", value: "\(model.location.geomagneticLatitude.f(1))°")
             TextField("NASA API key (optional)", text: $nasaKey)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()

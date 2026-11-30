@@ -2,15 +2,12 @@ import AuroraKit
 import Combine
 import SwiftUI
 
-/// OVATION aurora map, WSA-ENLIL solar wind model and live Sun / coronagraph imagery.
-struct SkyView: View {
-    @EnvironmentObject var model: AppModel
-
+/// OVATION aurora map, WSA-ENLIL solar wind model and live Sun / coronagraph imagery
+/// (shown under Forecast → Maps & Sun).
+struct SkyImagery: View {
     private let swpc = SpaceWeatherClient.swpc
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
                 VStack(spacing: 14) {
                     AnimationCard(
                         title: "OVATION aurora forecast (30–90 min)",
@@ -42,12 +39,6 @@ struct SkyView: View {
                     ImageCard(title: "SWPC space weather overview", url: URL(string: swpc + "/images/swx-overview-large.gif")!, caption: nil)
                     linksCard
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 24)
-            }
-            .navigationTitle("Sky & Sun")
-            .screenBackground()
-        }
     }
 
     var linksCard: some View {

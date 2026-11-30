@@ -83,8 +83,18 @@ jobs:
           shot forecast-plan forecast plan 15
           shot forecast-probs forecast probs 15
           shot forecast-cme forecast cme 15
-          shot sky sky "" 15
+          shot sky forecast "" 15 -forecastSection 1
+          shot stars stars "" 30
+          shot stars-hours stars hours 15
+          shot stars-planets stars planets 15
+          shot stars-meteors stars meteors 15
+          shot stars-events stars events 15
+          shot stars-tools stars tools 15
+          shot tool-compass stars "" 15 -openTool compass
+          shot tool-exposure stars "" 10 -openTool exposure
+          shot tool-polar stars "" 10 -openTool polar
           shot alerts alerts "" 10
+          shot alerts-report alerts "" 10 -alertsSection 2
           shot settings settings "" 10
           shot now-ground now ground 20
           shot now-ground-detail now "" 25 -openChart ground

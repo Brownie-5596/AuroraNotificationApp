@@ -5,6 +5,8 @@ import SwiftUI
 /// meteor showers, the Milky Way, upcoming sky events and observing tools.
 struct StargazingView: View {
     @EnvironmentObject var model: AppModel
+    /// `-openTool compass|exposure|polar` opens a tool directly (UI smoke test).
+    @State private var toolFromLaunch = UserDefaults.standard.string(forKey: "openTool")
 
     var body: some View {
         NavigationStack {
@@ -45,6 +47,13 @@ struct StargazingView: View {
                 }
             }
             .refreshable { await model.refresh() }
+            .navigationDestination(isPresented: Binding(get: { toolFromLaunch != nil }, set: { if !$0 { toolFromLaunch = nil } })) {
+                switch toolFromLaunch {
+                case "exposure": ExposureCalculatorView()
+                case "polar": PolarAlignmentView(location: model.location)
+                default: WhereToLookView(title: "Find it", targets: SkyTargets.now(location: model.location, planets: model.sky.planets, nowcast: model.nowcast))
+                }
+            }
             .navigationTitle("Stargazing")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {

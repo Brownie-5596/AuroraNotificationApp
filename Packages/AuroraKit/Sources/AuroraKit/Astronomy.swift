@@ -31,6 +31,13 @@ public struct ObserverLocation: Codable, Hashable {
     }
 
     public var visibility: VisibilityThresholds { VisibilityThresholds(location: self) }
+
+    /// The same place with a different personal Kp adjustment.
+    public func with(kpOffset: Double?) -> ObserverLocation {
+        var copy = self
+        copy.kpOffset = kpOffset
+        return copy
+    }
 }
 
 /// Low-precision solar and lunar positions — plenty for "is it dark yet?".

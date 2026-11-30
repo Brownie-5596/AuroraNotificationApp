@@ -14,11 +14,16 @@ struct NowView: View {
                 ScrollView {
                     VStack(spacing: 14) {
                         if let snapshot = model.snapshot, let nowcast = model.nowcast {
-                            header(snapshot)
-                            OutingBanner()
-                            // While you're out the app is already watching every minute.
-                            if !nightWatchEnabled && !promptDismissed && model.outUntil == nil { nightWatchPrompt }
+                            Group {
+                                header(snapshot)
+                                HealthBanner()
+                                OutingBanner()
+                                // While you're out the app is already watching every minute.
+                                if !nightWatchEnabled && !promptDismissed && model.outUntil == nil { nightWatchPrompt }
+                            }
                             ChanceCard(nowcast: nowcast, location: model.location)
+                            QuickActions(nowcast: nowcast)
+                            if let recap = model.recap, isMorning { LastNightCard(recap: recap, location: model.location) }
                             if let sky = model.tonightSky {
                                 TonightSkyCard(sky: sky, location: model.location, best: model.tonightPlan?.best).id("sky")
                             }
@@ -52,6 +57,12 @@ struct NowView: View {
             }
             .screenBackground()
         }
+    }
+
+    /// Morning, when "last night" is still the news.
+    var isMorning: Bool {
+        let hour = model.location.calendar.component(.hour, from: Date())
+        return (5..<14).contains(hour)
     }
 
     /// `-scrollTo wind` launch argument, used by the UI smoke test to screenshot further down.

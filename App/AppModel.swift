@@ -1,4 +1,5 @@
 import AuroraKit
+import CoreLocation
 import Foundation
 import SwiftUI
 
@@ -6,7 +7,7 @@ import SwiftUI
 final class AppModel: ObservableObject {
     static let shared = AppModel()
 
-    enum Tab: Hashable { case now, forecast, sky, alerts, settings }
+    enum Tab: Hashable { case now, forecast, stars, alerts, settings }
 
     @Published var selectedTab: Tab = .now
     @Published private(set) var snapshot: SpaceWeatherSnapshot?
@@ -48,7 +49,8 @@ final class AppModel: ObservableObject {
         // Launch argument used by the UI smoke test: `-initialTab forecast`
         switch UserDefaults.standard.string(forKey: "initialTab") {
         case "forecast": selectedTab = .forecast
-        case "sky": selectedTab = .sky
+        case "sky": selectedTab = .forecast // the imagery now lives under Forecast → Maps & Sun
+        case "stars": selectedTab = .stars
         case "alerts": selectedTab = .alerts
         case "settings": selectedTab = .settings
         default: break
@@ -128,6 +130,18 @@ final class AppModel: ObservableObject {
         Task.detached(priority: .utility) {
             let result = SkyCompute.compute(snapshot: snapshot, settings: s, nightOf: nightOf, now: now)
             await MainActor.run { AppModel.shared.sky = result }
+        }
+    }
+
+    /// "Update when I open the app": moves your location if you're 25+ km from it.
+    func updateLocationIfMoved() async {
+        guard UserDefaults.standard.bool(forKey: "autoLocation"),
+              let here = await LocationService.shared.currentLocation(keeping: settings.location) else { return }
+        let old = CLLocation(latitude: settings.location.latitude, longitude: settings.location.longitude)
+        let km = old.distance(from: CLLocation(latitude: here.latitude, longitude: here.longitude)) / 1000
+        if km > 25 {
+            Store.shared.log("Location updated to \(here.name) (\(Int(km)) km away)")
+            settings.location = here
         }
     }
 

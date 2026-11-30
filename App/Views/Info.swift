@@ -180,6 +180,104 @@ extension ChartInfo {
         source: "Natural Resources Canada (Canadian Magnetic Observatory Network) or the USGS Geomagnetism Program, whichever observatory is nearest your location."
     )
 
+    static let clearSpots = ChartInfo(
+        id: "clearSpots", title: "Clearer skies nearby", icon: "cloud.sun",
+        summary: "Cloud forecasts for places around you and your saved spots — where to drive when it's cloudy at home.",
+        what: "Open-Meteo cloud forecasts for 16 points 60 and 120 km from home (8 directions) plus your saved dark-sky spots, averaged over the time shown. Thin high cloud counts for less than thick low cloud.",
+        read: """
+        When home is mostly cloudy and somewhere within reach is at least 30 points clearer, the app highlights it — and real-time alerts mention it ("clearer 60 km N"). Tap the arrow for driving directions in Maps.
+        Cloud forecasts are good to roughly an hour or two and 10–20 km; edges of cloud decks move, so check the satellite view before a long drive.
+        """,
+        source: "Open-Meteo (best-match weather models), refreshed every 2 hours."
+    )
+
+    static let stargazing = ChartInfo(
+        id: "stargazing", title: "Stargazing score", icon: "sparkles",
+        summary: "How good tonight is for stars, planets, the Milky Way and deep sky, hour by hour.",
+        what: "A 0–100 score for each hour: darkness × clear sky × Moon × transparency (haze, humidity) × seeing (how steady the air is, from the jet stream).",
+        read: """
+        • **Darkness**: full marks only once the Sun is 18° below the horizon (astronomical darkness).
+        • **Clouds**: effective cloud — thin high cloud counts for less.
+        • **Moon**: a bright Moon high up hurts the most; a crescent or a set Moon barely matters.
+        • **Transparency**: humid, hazy air dims faint stars (and dew forms when the temperature nears the dew point).
+        • **Seeing**: a strong jet stream overhead makes stars twinkle and blurs planets in a telescope.
+        The best stretch is the run of hours within 80% of the top score. The planets and the Moon are fine even when the score is low — it's about faint things.
+        """,
+        levels: [
+            .init(range: "75–100", meaning: "Excellent: dark, clear, no Moon", tone: .great),
+            .init(range: "55–75", meaning: "Good", tone: .good),
+            .init(range: "35–55", meaning: "Fair: clouds, Moon or haze limit it", tone: .some),
+            .init(range: "Below 35", meaning: "Poor", tone: .quiet),
+        ],
+        source: "Sun/Moon positions computed on the phone; Open-Meteo clouds, humidity, visibility and 250 hPa winds."
+    )
+
+    static let moon = ChartInfo(
+        id: "moon", title: "The Moon", icon: "moon",
+        summary: "Phase, rise and set times, and the next phases.",
+        what: "How much of the Moon is lit, when it rises and sets tonight, and the dates of the next new, quarter and full Moons.",
+        read: "A Moon more than about half lit brightens the whole sky: faint stars, the Milky Way, meteors and faint aurora get washed out. Bright aurora still shows. New Moon (and the week either side) is the time for dark-sky targets; around full Moon, look at the Moon itself and the planets.",
+        source: "Computed on the phone (Astronomical Almanac low-precision formulas)."
+    )
+
+    static let planets = ChartInfo(
+        id: "planets", title: "Planets tonight", icon: "circle.hexagongrid",
+        summary: "Which planets are up after dark, where and when to look, and how bright they are.",
+        what: "Positions of Mercury through Neptune computed on the phone (to about 0.03°), with rise, set and the best time to look — when the planet is highest while the sky is dark.",
+        read: """
+        **Magnitude**: smaller is brighter. Venus (about −4) and Jupiter (about −2) outshine every star; Mars and Saturn are around 0–1; Uranus (5.7) needs dark skies and binoculars; Neptune (7.8) needs a telescope.
+        Planets don't twinkle as much as stars and drift slowly through the zodiac constellations. Mercury and Venus never get far from the Sun, so they're only seen in twilight — low in the west after sunset or the east before sunrise.
+        Use **Tools → Find it in the sky** to point your phone at one.
+        """,
+        source: "Computed on the phone (Paul Schlyter's method with perturbations, checked against PyEphem)."
+    )
+
+    static let satellites = ChartInfo(
+        id: "satellites", title: "ISS & bright satellites", icon: "airplane",
+        summary: "When the International Space Station and other bright satellites pass over, visible to the naked eye.",
+        what: "Passes of the ISS, China's Tiangong station and the Hubble telescope over the next 3 days, computed on the phone from their latest orbits (SGP4, the standard model).",
+        read: """
+        A satellite is visible when you're in darkness but it's still in sunlight — so around 1–2 hours after sunset or before sunrise. It looks like a steady, bright star gliding across the sky in a few minutes (no blinking lights — that's a plane). It may fade out partway as it enters Earth's shadow.
+        Times are where it climbs past 10°. The app can remind you 10 minutes before bright, high passes (Settings → Stargazing).
+        """,
+        source: "Orbits from CelesTrak (or a mirror), refreshed twice a day; predictions computed on the phone."
+    )
+
+    static let meteors = ChartInfo(
+        id: "meteors", title: "Meteor showers", icon: "sparkle",
+        summary: "Which showers are active, when they peak, and how many you can expect to see.",
+        what: "The major showers from the International Meteor Organization's list. Each year's peak time is computed from the Earth's position in its orbit, and the expected rate from the radiant's height, your sky darkness and the Moon.",
+        read: """
+        The **ZHR** is the rate under perfect conditions (radiant overhead, very dark sky). Real counts are lower: a radiant 30° up halves it, and every magnitude of sky brightness cuts it by about 2–3×. The app shows the rate for *your* sky (set it in Settings → Stargazing).
+        Tips: get away from lights, lie back, look about halfway up and away from the Moon, give your eyes 20 minutes, and stay at least an hour — meteors come in clumps. After midnight is usually best.
+        """,
+        source: "International Meteor Organization shower calendar; computed on the phone."
+    )
+
+    static let milkyWay = ChartInfo(
+        id: "milkyWay", title: "Milky Way core", icon: "sparkles.rectangle.stack",
+        summary: "When the bright centre of our galaxy is above the horizon while the sky is dark.",
+        what: "The galactic centre in Sagittarius, and the times it's more than 5° up while the Sun is at least 15° below the horizon.",
+        read: "From the northern US the core stays low in the south (about 13° up from Grand Forks at best), so a clear southern horizon matters. It's visible on spring mornings and summer evenings; in late autumn and winter it's only up in daylight. A moonless night and a dark site make all the difference.",
+        source: "Computed on the phone."
+    )
+
+    static let skyEvents = ChartInfo(
+        id: "skyEvents", title: "Sky events", icon: "calendar.badge.clock",
+        summary: "Moon phases, close pairings of the Moon and planets, oppositions, meteor peaks and the seasons.",
+        what: "Events over the next two months: new/quarter/full Moons, the Moon or planets passing within a few degrees of each other (conjunctions), outer planets at opposition (closest and brightest, up all night), Mercury and Venus at their greatest distance from the Sun, equinoxes and solstices, and meteor shower peaks.",
+        read: "Conjunctions are lovely naked-eye sights and good photo opportunities. Oppositions are the best time to look at a planet in a telescope. Aurora activity tends to be higher around the equinoxes (March and September).",
+        source: "Computed on the phone (checked against PyEphem)."
+    )
+
+    static let recurrence = ChartInfo(
+        id: "recurrence", title: "27-day repeat", icon: "arrow.triangle.2.circlepath",
+        summary: "Activity one solar rotation ago often comes back.",
+        what: "The Sun turns once in about 27 days as seen from Earth. Coronal holes — sources of fast solar wind — often last several rotations, so a night that was active 27 days ago is a hint for the same night this rotation.",
+        read: "It's a nudge, not a forecast: coronal holes change, and CMEs don't repeat. NOAA's 27-day outlook is built on the same idea.",
+        source: "NOAA's last 30 days of planetary Kp."
+    )
+
     static let goes = ChartInfo(
         id: "goes", title: "GOES magnetometers", icon: "dot.radiowaves.left.and.right",
         summary: "Earth's magnetic field measured by weather satellites — shows shocks and substorms as they happen.",
@@ -387,7 +485,8 @@ extension ChartInfo {
             Group(title: "Right now", items: [.score, kp(location), .kp1m, .predictedKp, .ovation, .ovalEdge, .hemiPower, .twilight, .viewingPlan]),
             Group(title: "Solar wind", items: [.bz, .bt, .bzStreak, .coupling, .ey, .speed, .density, .pressure, .temperature, .bxby, .travelTime]),
             Group(title: "Earth & Sun", items: [.ground, .goes, .xray, .scales]),
-            Group(title: "Forecasts", items: [.geomagProbs, .outlook27, .cme]),
+            Group(title: "Forecasts", items: [.geomagProbs, .outlook27, .recurrence, .cme, .clearSpots]),
+            Group(title: "Stargazing", items: [.stargazing, .moon, .planets, .satellites, .meteors, .milkyWay, .skyEvents]),
         ]
     }
 }

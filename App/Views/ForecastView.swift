@@ -4,13 +4,22 @@ import SwiftUI
 
 struct ForecastView: View {
     @EnvironmentObject var model: AppModel
+    /// 0 = outlook, 1 = maps & Sun imagery (`-forecastSection 1` in the UI smoke test).
+    @AppStorage("forecastSection") private var section = 0
 
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 14) {
-                        if let snapshot = model.snapshot {
+                        Picker("Section", selection: $section) {
+                            Text("Outlook").tag(0)
+                            Text("Maps & Sun").tag(1)
+                        }
+                        .pickerStyle(.segmented)
+                        if section == 1 {
+                            SkyImagery()
+                        } else if let snapshot = model.snapshot {
                             let tz = model.location.timeZone
                             nightsCard
                             if let plan = model.tonightPlan, !plan.hours.isEmpty {
@@ -33,7 +42,12 @@ struct ForecastView: View {
                             }
                             if let scales = snapshot.scales { ScalesForecastCard(scales: scales) }
                             cmeCard(snapshot).id("cme")
-                            TransitCalculator(windSpeed: snapshot.latestPlasma?.speed ?? 400)
+                            Group {
+                                if !model.recurrence.isEmpty { RecurrenceCard(hints: model.recurrence, location: model.location) }
+                                ClearerSpotsCard(snapshot: snapshot, location: model.location, window: model.tonightPlan?.best
+                                                 ?? model.nights.first?.dark.map { DateInterval(start: max($0.start, Date()), end: max($0.end, Date().addingTimeInterval(3600))) })
+                                TransitCalculator(windSpeed: snapshot.latestPlasma?.speed ?? 400)
+                            }
                             if !snapshot.outlook27.isEmpty { OutlookCard(days: snapshot.outlook27, thresholds: model.location.visibility, tz: tz) }
                             Group {
                                 if let product = snapshot.threeDayForecast { TextProductCard(product: product, icon: "doc.text") }
@@ -138,6 +152,20 @@ struct ForecastView: View {
             ForEach(upcoming) { cme in
                 CMERow(cme: cme, tz: model.location.timeZone)
                 Divider().overlay(Color.white.opacity(0.1))
+            }
+            if !snapshot.enlil.isEmpty {
+                let lt = LocalTime(tz: model.location.timeZone)
+                Text("NOAA's own model run").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                if model.modelArrivals.isEmpty {
+                    Text("No jump in solar wind speed predicted over the next few days.").font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(model.modelArrivals) { a in
+                    Label("\(a.description) around \(lt.dayTime(a.time)): \(Int(a.speedBefore)) → \(Int(a.speedPeak)) km/s",
+                          systemImage: a.isCME ? "sun.max.trianglebadge.exclamationmark" : "wind")
+                        .font(.caption)
+                        .foregroundStyle(a.isCME || a.speedPeak >= 550 ? Theme.aurora : .primary)
+                }
+                EnlilSpeedChart(points: snapshot.enlil, tz: model.location.timeZone)
             }
             Link(destination: URL(string: "https://www.swpc.noaa.gov/products/wsa-enlil-solar-wind-prediction")!) {
                 Label("WSA-ENLIL model on SWPC", systemImage: "arrow.up.right.square")
@@ -326,6 +354,55 @@ struct TransitCalculator: View {
                 Text("Reaches Earth in about **\(TimeText.duration(e.travelTime))**, arriving at ~\(Int(e.arrivalSpeed)) km/s.")
             }
             Text("Drag-based model (Vršnak et al.) using today's solar wind (\(Int(windSpeed)) km/s). Typical error ±10 h. A CME reported in NOAA's \"CME analysis\" with its speed can be plugged in here.")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// NOAA WSA-ENLIL predicted solar wind speed at Earth.
+struct EnlilSpeedChart: View {
+    var points: [EnlilPoint]
+    var tz: TimeZone
+
+    var body: some View {
+        let now = Date()
+        let shown = points.filter { $0.time > now.addingTimeInterval(-12 * 3600) }
+        Chart {
+            ForEach(shown, id: \.time) { p in
+                LineMark(x: .value("Time", p.time), y: .value("Speed", p.speed))
+                    .foregroundStyle(Theme.violet)
+                if p.cme {
+                    PointMark(x: .value("Time", p.time), y: .value("Speed", p.speed)).foregroundStyle(.orange).symbolSize(12)
+                }
+            }
+            RuleMark(x: .value("Now", now)).foregroundStyle(.white.opacity(0.5))
+            RuleMark(y: .value("Fast", 500)).foregroundStyle(.white.opacity(0.2)).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        }
+        .chartXAxis {
+            AxisMarks(values: localMidnights(from: shown.first?.time ?? now, to: shown.last?.time ?? now, tz: tz)) { value in
+                AxisGridLine()
+                AxisValueLabel { if let d = value.as(Date.self) { Text(TimeText.format(d, tz, "EEE")) } }
+            }
+        }
+        .chartYAxisLabel("km/s")
+        .frame(height: 110)
+        .accessibilityLabel("Predicted solar wind speed")
+    }
+}
+
+/// "27 days ago Kp reached 5 — the same coronal hole may be back."
+struct RecurrenceCard: View {
+    var hints: [RecurrenceHint]
+    var location: ObserverLocation
+
+    var body: some View {
+        let tz = location.timeZone
+        Card(title: "27-day repeat", systemImage: "arrow.triangle.2.circlepath", info: .recurrence) {
+            ForEach(hints) { h in
+                Text("**\(TimeText.format(h.nightOf, tz, "EEE MMM d"))**: one solar rotation ago (\(TimeText.format(h.previousNightOf, tz, "MMM d"))) Kp reached \(KpFormat.label(h.previousKp)). The same coronal hole may bring activity again.")
+                    .font(.caption)
+            }
+            Text("The Sun turns about every 27 days as seen from Earth, so fast-wind sources often return on schedule — a useful hint beyond the 3-day forecast.")
                 .font(.caption2).foregroundStyle(.secondary)
         }
     }

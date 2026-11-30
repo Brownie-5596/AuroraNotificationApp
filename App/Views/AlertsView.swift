@@ -3,19 +3,25 @@ import SwiftUI
 
 struct AlertsView: View {
     @EnvironmentObject var model: AppModel
-    @State private var source = 0
+    /// `-alertsSection 2` opens the report card (UI smoke test).
+    @State private var source = UserDefaults.standard.integer(forKey: "alertsSection")
 
     var body: some View {
         NavigationStack {
             List {
                 Picker("Source", selection: $source) {
                     Text("My alerts").tag(0)
-                    Text("NOAA messages").tag(1)
+                    Text("NOAA").tag(1)
+                    Text("Report card").tag(2)
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
 
-                if source == 0 { myAlerts } else { noaaAlerts }
+                switch source {
+                case 0: myAlerts
+                case 1: noaaAlerts
+                default: ReportCardSection()
+                }
             }
             .scrollContentBackground(.hidden)
             .refreshable { await model.refresh() }

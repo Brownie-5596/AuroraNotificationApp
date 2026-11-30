@@ -107,3 +107,86 @@ struct OutingMenu: View {
         .accessibilityLabel("Heading out or snooze alerts")
     }
 }
+
+/// "Where to look" and "Log a sighting", under the aurora chance.
+struct QuickActions: View {
+    @EnvironmentObject var model: AppModel
+    var nowcast: Nowcast
+    @State private var logging = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            NavigationLink {
+                WhereToLookView(title: "Where to look", targets: [SkyTargets.aurora(location: model.location, nowcast: nowcast)]
+                                + SkyTargets.now(location: model.location, planets: model.sky.planets, nowcast: nowcast).filter { $0.id == "moon" })
+            } label: {
+                Label("Where to look", systemImage: "location.north.line")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            Button { logging = true } label: {
+                Label("Log a sighting", systemImage: "eye")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+        }
+        .font(.subheadline)
+        .sheet(isPresented: $logging) { SightingSheet() }
+    }
+}
+
+/// The morning after: what last night did.
+struct LastNightCard: View {
+    var recap: NightRecap
+    var location: ObserverLocation
+
+    var body: some View {
+        Card(title: "Last night", systemImage: "sunrise") {
+            Text(recap.text(location: location)).font(.subheadline)
+            if recap.isNotable(location) {
+                Text("Missed it? Turn on Night Watch or the GitHub watcher for real-time alerts, and log what you saw (or didn't) to tune your thresholds.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Warnings that mean alerts may silently stop: the app about to expire, the GitHub watcher down.
+struct HealthBanner: View {
+    @EnvironmentObject var model: AppModel
+    @AppStorage("watcherMonitor") private var watcherMonitor = true
+
+    var body: some View {
+        let lt = LocalTime(tz: model.location.timeZone)
+        let expiry = AppHealth.signatureExpiry.flatMap { $0.timeIntervalSinceNow < 48 * 3600 ? $0 : nil }
+        let watcher = watcherMonitor ? AppHealth.watcherStatus.flatMap { $0.isStale() || $0.failed ? $0 : nil } : nil
+        // Nothing at all when all is well (so it takes no space).
+        if expiry != nil || watcher != nil {
+            VStack(spacing: 8) {
+                if let expiry {
+                    warning(icon: "hourglass", title: expiry > Date() ? "App expires \(lt.dayTime(expiry))" : "App signature has expired",
+                            detail: "Open SideStore and refresh Aurora Watch, or it stops opening and alerts stop.")
+                }
+                if let status = watcher {
+                    warning(icon: "exclamationmark.icloud",
+                            title: status.failed ? "GitHub watcher is failing" : "GitHub watcher has stopped",
+                            detail: status.failed ? "Its latest run failed — check the Actions tab on GitHub."
+                                : "Last ran \(status.lastRun.map { lt.dayTime($0) } ?? "a while ago"). The cron-job.org token may have expired.")
+                }
+            }
+        }
+    }
+
+    func warning(icon: String, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon).foregroundStyle(.orange).font(.title3)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+    }
+}

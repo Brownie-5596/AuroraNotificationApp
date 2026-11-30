@@ -3,18 +3,19 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
+    @AppStorage("redLight") private var redLight = false
 
     var body: some View {
         TabView(selection: $model.selectedTab) {
             NowView()
-                .tabItem { Label("Now", systemImage: "sparkles") }
+                .tabItem { Label("Aurora", systemImage: "sparkles") }
                 .tag(AppModel.Tab.now)
             ForecastView()
                 .tabItem { Label("Forecast", systemImage: "calendar") }
                 .tag(AppModel.Tab.forecast)
-            SkyView()
-                .tabItem { Label("Sky & Sun", systemImage: "sun.max") }
-                .tag(AppModel.Tab.sky)
+            StargazingView()
+                .tabItem { Label("Stargazing", systemImage: "moon.stars") }
+                .tag(AppModel.Tab.stars)
             AlertsView()
                 .tabItem { Label("Alerts", systemImage: "bell.badge") }
                 .tag(AppModel.Tab.alerts)
@@ -22,6 +23,7 @@ struct ContentView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(AppModel.Tab.settings)
         }
+        .modifier(RedLightModifier(enabled: redLight))
         .task {
             guard !UserDefaults.standard.bool(forKey: "uiSmoke") else { return }
             if await Notifier.status() == .notDetermined { _ = await Notifier.requestPermission() }

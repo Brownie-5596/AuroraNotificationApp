@@ -21,6 +21,7 @@ struct AuroraWatchApp: App {
             case .active:
                 model.startAutoRefresh()
                 NightWatch.shared.startIfEnabled()
+                Task { await model.updateLocationIfMoved() }
             case .background:
                 model.stopAutoRefresh()
                 BackgroundRefresh.schedule()
