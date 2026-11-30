@@ -147,6 +147,24 @@ public enum Geomagnetic {
     public static func kpForOverhead(geomagneticLatitude: Double) -> Double {
         (66.5 - geomagneticLatitude) / 2.05
     }
+
+    /// True bearing (degrees) toward the geomagnetic north pole. The auroral oval is centred on it,
+    /// so from the middle of North America the aurora sits a little east of true north.
+    public static func poleBearing(from location: ObserverLocation) -> Double {
+        NearbySky.bearingDegrees(location.latitude, location.longitude, poleLatitude, poleLongitude)
+    }
+
+    /// How high above the northern horizon the bottom (~110 km) and top (~250 km) of the aurora
+    /// appear when the oval's edge is at a given Kp; 90 = overhead. Nil if it's below the horizon.
+    public static func auroraElevation(kp: Double, location: ObserverLocation) -> (bottom: Double, top: Double)? {
+        let distance = (ovalEdge(kp: kp) - location.geomagneticLatitude) * 111.2
+        guard distance > 0 else { return (90, 90) }
+        func elevation(height: Double) -> Double {
+            atan2(height - distance * distance / (2 * 6371), distance) * 180 / .pi
+        }
+        let top = elevation(height: 250)
+        return top > 0 ? (max(elevation(height: 110), 0), top) : nil
+    }
 }
 
 public enum Visibility: Int, Codable, Comparable {

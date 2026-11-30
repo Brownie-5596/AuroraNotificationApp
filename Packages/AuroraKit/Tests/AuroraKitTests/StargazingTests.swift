@@ -349,4 +349,19 @@ final class StargazingTests: XCTestCase {
         var off = AlertState()
         XCTAssertFalse(AlertEngine.plan(snapshot: SpaceWeatherSnapshot(fetchedAt: now), settings: settings, state: &off, now: now).contains { $0.key.hasPrefix("meteor-") })
     }
+
+    func testWhereToLookHelpers() throws {
+        // From Grand Forks the geomagnetic pole is a little east of true north.
+        let bearing = Geomagnetic.poleBearing(from: gf)
+        XCTAssertGreaterThan(bearing, 5)
+        XCTAssertLessThan(bearing, 30)
+        // Kp 3: low in the north (~11° to ~26°); Kp 5: nearly overhead; Kp 8: overhead.
+        let three = try XCTUnwrap(Geomagnetic.auroraElevation(kp: 3, location: gf))
+        XCTAssertEqual(three.bottom, 11, accuracy: 2)
+        XCTAssertEqual(three.top, 26, accuracy: 2)
+        XCTAssertGreaterThan(try XCTUnwrap(Geomagnetic.auroraElevation(kp: 5, location: gf)).bottom, 60)
+        XCTAssertEqual(Geomagnetic.auroraElevation(kp: 8, location: gf)?.bottom, 90)
+        // From Miami at Kp 0 it's below the horizon.
+        XCTAssertNil(Geomagnetic.auroraElevation(kp: 0, location: ObserverLocation(name: "Miami", latitude: 25.8, longitude: -80.2, timeZoneID: "America/New_York")))
+    }
 }
