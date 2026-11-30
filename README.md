@@ -23,7 +23,22 @@ A sideloadable iOS app that tells you when there's a real chance of seeing the n
 - **CME travel-time calculator**: slide the launch speed, get the arrival time.
 - Full text of NOAA's 3-Day Forecast, 3-Day Geomagnetic Forecast and 27-Day Outlook.
 
-**Sky & Sun** — OVATION aurora map (24 h animation), WSA-ENLIL animation, SUVI 195/304, LASCO C2/C3, CCOR-1.
+- **Maps & Sun** (switch at the top of Forecast): OVATION aurora map (24 h animation), WSA-ENLIL animation, SUVI 195/304, LASCO C2/C3, CCOR-1.
+- **NOAA's own WSA-ENLIL run** alongside NASA's: predicted solar wind speed at Earth for the next few days, with arrivals of CMEs and fast streams called out.
+- **27-day repeat**: nights that were active one solar rotation ago.
+- **Clearer skies nearby**: cloud forecasts 60 and 120 km around you and at your saved dark-sky spots, with driving directions.
+
+**Stargazing** (everything that isn't aurora)
+- **Tonight's sky score (0–100)** and hour by hour: darkness × clouds × Moon × transparency × seeing, with temperature / wind chill and dew warnings.
+- **The Moon**: phase, rise/set, next phases. **Planets tonight**: where, when and how bright (computed on the phone, checked against PyEphem).
+- **ISS, Tiangong & Hubble passes** for the next 3 days (SGP4 on the phone), with a 10-minute reminder for bright, high passes.
+- **Meteor showers**: tonight's active showers and the next peaks, with the rate you can expect from *your* sky (city / suburbs / rural / dark) and the Moon.
+- **Milky Way core** visibility, and **coming up in the sky**: Moon phases, conjunctions, oppositions, elongations, equinoxes/solstices and meteor peaks.
+- **Tools**: a compass that points to the aurora, Moon, planets and Polaris ("Find it"), an exposure calculator (NPF and 500 rules plus aurora / Milky Way / meteor settings), a polar-alignment helper for star trackers, and **red light mode**.
+
+**Alerts → Report card** — how often your alerts were followed by real activity, plus your sighting log ("Saw it / Camera only / Nothing"). After a few sightings the app suggests your own Kp thresholds.
+
+**Also** — a daily summary notification (default 4 PM), a morning recap after an active night, a warning a day before the app's 7-day signature expires, a warning if the GitHub watcher stops, "use my current location", smarter Night Watch (slower on hopeless nights and low battery), a live status notification on the lock screen while you're out, and Siri: "Aurora chance in Aurora Watch" / "What's up tonight in Aurora Watch".
 
 **Alerts** — your alert history and NOAA's watches/warnings/alerts feed.
 
@@ -43,6 +58,10 @@ A sideloadable iOS app that tells you when there's a real chance of seeing the n
 | 🧲 Heads up: Bz south | Bz averages ≤ your limit for your chosen minutes | −7 nT for 15 min |
 | 👀 / 🌌 / 🚨 Activity | Aurora chance reaches Possible / Likely / Strong | Possible |
 | ☀️ Big flare | X-ray flare at or above a class | X1 |
+| ☄️ Meteor peak | A shower peaks tonight with a good rate from your sky (3:30 PM) | on |
+| 🛰️ ISS pass | 10 minutes before a bright pass higher than your limit | 30° |
+| 🌅 Last night | Morning recap when Kp reached camera level or alerts went out | on |
+| 🌌 Tonight | Daily summary of aurora + stargazing conditions | 4 PM |
 | NOAA relay | NOAA K-index warnings/alerts, G watches, sudden impulses | K ≥ 5 |
 
 **Notification buttons** (press and hold an alert): **I'm heading out** — for 3 hours (or until dawn) the app checks every minute and only tells you what changes: stronger activity, a substorm, or that it has faded. **Snooze 1 hour** / **Snooze tonight** — no real-time alerts until then. Tonight's forecast alert has **Remind me when it's dark**. The same choices are in the 🚶 menu on the Now tab. (These are for the app's own notifications; ntfy pushes from the GitHub watcher don't have them.)
@@ -108,6 +127,10 @@ Packages/AuroraKit/       Shared engine — runs on iOS and Linux
     Parsing               lenient parsers for every feed
     SolarWind             Bz streaks, Ey, shock detection, L1→Earth travel time
     Ground                nearest ground magnetometer: miniSEED/USGS parsers, substorm detection
+    Weather, History      observing weather, clearer spots, NOAA ENLIL, 30-day Kp, report card
+    Meteors, Planets      meteor showers, planet positions and sky events
+    Satellites            TLE parsing, SGP4, ISS/Tiangong/Hubble passes
+    Recap                 morning recap, daily summary, sightings and Kp calibration
     Outlook               aurora chance score + night-by-night forecast
     Alerts                the alert rules, de-duplication and settings
     Astronomy             sun altitude / darkness, moon, geomagnetic latitude
@@ -122,4 +145,4 @@ CI: **Build IPA** (Linux engine tests + unsigned IPA + release), **UI smoke test
 Run the engine tests on any machine with Swift: `swift test --package-path Packages/AuroraKit`.
 Try the watcher locally without sending anything: `swift run --package-path Packages/AuroraKit aurora-watch --dry-run`.
 
-**Data sources:** NOAA Space Weather Prediction Center (real-time solar wind, Kp, forecasts, OVATION, alerts, imagery), NASA CCMC DONKI (WSA-ENLIL CME runs), Natural Resources Canada and the USGS Geomagnetism Program (ground magnetometers), Open-Meteo (clouds). Not an official forecast — the sky gets the final say.
+**Data sources:** NOAA Space Weather Prediction Center (real-time solar wind, Kp, forecasts, OVATION, alerts, imagery), NASA CCMC DONKI (WSA-ENLIL CME runs), Natural Resources Canada and the USGS Geomagnetism Program (ground magnetometers), Open-Meteo (clouds and weather), CelesTrak (satellite orbits), International Meteor Organization (shower list). Not an official forecast — the sky gets the final say.

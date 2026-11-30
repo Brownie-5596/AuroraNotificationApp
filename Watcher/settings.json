@@ -35,5 +35,7 @@
   "quietStartHour": 0,
   "quietEndHour": 6,
   "skipWhenCloudy": false,
-  "cloudLimit": 85
+  "cloudLimit": 85,
+
+  "recapEnabled": false
 }
