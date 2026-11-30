@@ -29,7 +29,7 @@ struct StargazingView: View {
                                 MeteorsCard(tonight: model.sky.meteorsTonight, outlook: model.sky.meteorOutlook, settings: model.settings).id("meteors")
                                 MilkyWayCard(window: model.stargazing?.milkyWay, location: model.location)
                                 EventsCard(events: model.sky.events, location: model.location).id("events")
-                                ClearerSpotsCard(snapshot: snapshot, location: model.location, window: model.stargazing?.focusWindow(now: Date()))
+                                ClearerSpotsCard(snapshot: snapshot, location: model.location, window: model.stargazing?.eveningWindow(now: Date()))
                                 ToolsCard(location: model.location, planets: model.sky.planets, nowcast: model.nowcast).id("tools")
                             }
                         } else {
@@ -79,7 +79,7 @@ struct TonightStarsCard: View {
         let loc = settings.location
         let lt = LocalTime(tz: loc.timeZone)
         let window = night.focusWindow(now: Date())
-        let clouds = Outlook.meanCloudCover(in: window, clouds: snapshot.clouds)
+        let clouds = night.meanCloud(in: window)
         let weather = Stargazing.weather(at: window.start.addingTimeInterval(1800), snapshot: snapshot)
         Card(title: "Tonight's sky", systemImage: "sparkles", info: .stargazing) {
             HStack(spacing: 16) {
@@ -216,7 +216,7 @@ struct MoonCard: View {
                     Image(systemName: e.symbol).frame(width: 22)
                     Text(e.title)
                     Spacer()
-                    Text(lt.dayTime(e.date)).foregroundStyle(.secondary)
+                    Text(lt.eventTime(e.date)).foregroundStyle(.secondary)
                 }
                 .font(.caption)
             }
@@ -325,7 +325,7 @@ struct MeteorsCard: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(o.shower.name).font(.caption.weight(.semibold))
-                        Text("Peak \(lt.dayTime(o.peak)) · up to \(Int(o.shower.zhr))/h at best · \(o.shower.parent)")
+                        Text("Peak \(lt.eventTime(o.peak)) · up to \(Int(o.shower.zhr))/h at best · \(o.shower.parent)")
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -333,7 +333,7 @@ struct MeteorsCard: View {
                         .foregroundStyle(o.peakNight.rating >= .good ? Theme.aurora : .secondary)
                 }
             }
-            Text("Rates are for one person under your \(settings.skyQuality.title.lowercased()) sky (Settings → Stargazing), with the Moon and radiant height included.")
+            Text("Rates are for one person under \(settings.skyQuality.phrase) (change it in Settings → Stargazing), with the Moon and radiant height included.")
                 .font(.caption2).foregroundStyle(.secondary)
         }
     }
@@ -385,7 +385,7 @@ struct EventsCard: View {
                         HStack {
                             Text(e.title).font(.caption.weight(.semibold))
                             Spacer()
-                            Text(lt.dayTime(e.date)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                            Text(lt.eventTime(e.date)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                         }
                         if !e.detail.isEmpty { Text(e.detail).font(.caption2).foregroundStyle(.secondary) }
                     }

@@ -207,6 +207,10 @@ struct LocalTime {
     func time(_ date: Date) -> String { TimeText.time(date, tz) }
     func dayTime(_ date: Date) -> String { TimeText.dayTime(date, tz) }
     func day(_ date: Date) -> String { TimeText.day(date, tz) }
+    /// "Mon 2:41 AM" within the coming week, "Mon Dec 21, 2:56 PM" further out.
+    func eventTime(_ date: Date, now: Date = Date()) -> String {
+        abs(date.timeIntervalSince(now)) < 6 * 86400 ? dayTime(date) : TimeText.format(date, tz, "EEE MMM d, h:mm a")
+    }
     func relative(_ date: Date, now: Date = Date()) -> String {
         let interval = date.timeIntervalSince(now)
         return interval >= 0 ? "in \(TimeText.duration(interval))" : "\(TimeText.duration(-interval)) ago"

@@ -108,7 +108,7 @@ public enum Digest {
         lines.append(starLine + ". Moon \(Int((stars.moonIllumination * 100).rounded()))%.")
 
         let window = stars.focusWindow(now: now)
-        if let cover = Outlook.meanCloudCover(in: window, clouds: snapshot.clouds) {
+        if let cover = stars.meanCloud(in: window) ?? Outlook.meanCloudCover(in: window, clouds: snapshot.clouds) {
             var cloudLine = "Clouds ~\(Int(cover))%"
             if let clearer = NearbySky.clearer(than: cover, places: snapshot.nearby, window: window) {
                 cloudLine += " (clearer \(clearer.spot.label), ~\(Int(clearer.meanCloud))%)"

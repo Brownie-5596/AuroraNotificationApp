@@ -44,8 +44,7 @@ struct ForecastView: View {
                             cmeCard(snapshot).id("cme")
                             Group {
                                 if !model.recurrence.isEmpty { RecurrenceCard(hints: model.recurrence, location: model.location) }
-                                ClearerSpotsCard(snapshot: snapshot, location: model.location, window: model.tonightPlan?.best
-                                                 ?? model.nights.first?.dark.map { DateInterval(start: max($0.start, Date()), end: max($0.end, Date().addingTimeInterval(3600))) })
+                                ClearerSpotsCard(snapshot: snapshot, location: model.location, window: model.stargazing?.eveningWindow(now: Date()))
                                 TransitCalculator(windSpeed: snapshot.latestPlasma?.speed ?? 400)
                             }
                             if !snapshot.outlook27.isEmpty { OutlookCard(days: snapshot.outlook27, thresholds: model.location.visibility, tz: tz) }

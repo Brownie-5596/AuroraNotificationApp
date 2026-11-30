@@ -15,6 +15,16 @@ public enum SkyQuality: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// "a suburban sky" etc., for sentences.
+    public var phrase: String {
+        switch self {
+        case .city: return "a city sky"
+        case .suburban: return "a suburban sky"
+        case .rural: return "a rural sky"
+        case .dark: return "a very dark sky"
+        }
+    }
+
     /// Naked-eye limiting magnitude on a clear, moonless night.
     public var limitingMagnitude: Double {
         switch self {
@@ -274,7 +284,7 @@ public enum MeteorShowers {
             return "\(night.shower.name): too few to notice from here tonight (the radiant stays low or the sky is too bright)."
         }
         let rate = night.bestRate >= 10 ? "~\(Int((night.bestRate / 5).rounded() * 5))" : "~\(max(1, Int(night.bestRate.rounded())))"
-        var text = "\(night.shower.name)\(night.isPeakNight ? " peak" : ""): \(rate) an hour around \(TimeText.time(best, timeZone)) from a \(sky.title.lowercased()) sky."
+        var text = "\(night.shower.name)\(night.isPeakNight ? " peak" : ""): \(rate) an hour around \(TimeText.time(best, timeZone)) from \(sky.phrase)."
         if night.moonIllumination >= 0.3 {
             text += night.moonUpAtBest
                 ? " The \(Int((night.moonIllumination * 100).rounded()))% Moon is up and washes out fainter ones."

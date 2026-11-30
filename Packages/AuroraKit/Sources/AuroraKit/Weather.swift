@@ -298,8 +298,20 @@ public struct StargazingNight: Codable, Hashable {
     /// rest of the dark hours, never the daytime before them.
     public func focusWindow(now: Date) -> DateInterval {
         if let best { return best }
-        if let dark, dark.end > now { return DateInterval(start: max(dark.start, now), end: dark.end) }
-        return DateInterval(start: now, duration: 3 * 3600)
+        return eveningWindow(now: now)
+    }
+
+    /// The next few dark hours (up to 5) — what "where should I drive tonight?" is about.
+    public func eveningWindow(now: Date) -> DateInterval {
+        guard let dark, dark.end > now else { return best ?? DateInterval(start: now, duration: 3 * 3600) }
+        let start = max(dark.start, now)
+        return DateInterval(start: start, end: min(dark.end, start.addingTimeInterval(5 * 3600)))
+    }
+
+    /// Mean cloud over the hours that overlap `window` (the same numbers the hour-by-hour list shows).
+    public func meanCloud(in window: DateInterval) -> Double? {
+        let values = hours.filter { $0.start < window.end && $0.start.addingTimeInterval(3600) > window.start }.compactMap(\.cloudCover)
+        return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
     }
 
     public var verdict: String {
@@ -371,6 +383,9 @@ public enum Stargazing {
             best = DateInterval(start: max(hours[lo].start, now), end: hours[hi].start.addingTimeInterval(3600))
             let run = hours[lo...hi]
             bestScore = run.map(\.score).reduce(0, +) / max(run.count, 1)
+            // A clear hour at dusk isn't a stargazing night: scale by how long the good stretch
+            // lasts (full marks from 3 hours).
+            if let best { bestScore = Int((Double(bestScore) * min(1, best.duration / 10800)).rounded()) }
         }
 
         let darkMinutes: Int = {

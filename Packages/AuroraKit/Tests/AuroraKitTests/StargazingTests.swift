@@ -431,4 +431,22 @@ final class StargazingTests: XCTestCase {
         XCTAssertGreaterThan(focus.start, evening.addingTimeInterval(3 * 3600), "after dark, not this afternoon")
         XCTAssertEqual(Sky.sunAltitude(at: focus.start, for: gf), -12, accuracy: 1)
     }
+
+    func testOneClearHourAtDuskIsNotAGoodNight() {
+        // Clear only 6–7 PM, overcast after: the score must say "poor", not "fair".
+        let afternoon = SWDate.utc(year: 2026, month: 12, day: 8, hour: 23, minute: 30) // 5:30 PM CST
+        var snap = SpaceWeatherSnapshot(fetchedAt: afternoon)
+        let start = SWDate.utc(year: 2026, month: 12, day: 8, hour: 18)
+        snap.clouds = (0..<30).map { (h: Int) -> CloudPoint in
+            let clear = h == 6 // 6 PM CST
+            return CloudPoint(time: start.addingTimeInterval(Double(h) * 3600), total: clear ? 0 : 100, low: clear ? 0 : 100, mid: 0, high: 0)
+        }
+        let night = Stargazing.night(snapshot: snap, location: gf, nightOf: Sky.currentNightOf(now: afternoon, location: gf), now: afternoon)
+        XCTAssertNotNil(night.best)
+        XCTAssertLessThan(night.score, 35, night.verdict)
+        // The evening window covers the dark hours, not just that hour.
+        let evening = night.eveningWindow(now: afternoon)
+        XCTAssertGreaterThanOrEqual(evening.duration, 4 * 3600)
+        XCTAssertEqual(night.meanCloud(in: evening) ?? 0, 100, accuracy: 25)
+    }
 }

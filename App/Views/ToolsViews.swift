@@ -334,7 +334,9 @@ struct PolarAlignmentView: View {
             }
             .stroke(Color.white.opacity(0.2), lineWidth: 1)
             ForEach([0, 3, 6, 9], id: \.self) { h in
+                // Counter-rotated so the numbers stay upright.
                 Text(h == 0 ? "12" : "\(h)").font(.caption2).foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(-Double(h) * 30))
                     .offset(y: -118)
                     .rotationEffect(.degrees(Double(h) * 30))
             }
