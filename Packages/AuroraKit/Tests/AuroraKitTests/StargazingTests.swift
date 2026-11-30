@@ -364,4 +364,13 @@ final class StargazingTests: XCTestCase {
         // From Miami at Kp 0 it's below the horizon.
         XCTAssertNil(Geomagnetic.auroraElevation(kp: 0, location: ObserverLocation(name: "Miami", latitude: 25.8, longitude: -80.2, timeZoneID: "America/New_York")))
     }
+
+    func testPolarisForPolarAlignment() {
+        // PyEphem: hour angle 22.98 h, 0.621° from the pole (2026-11-30 04:00 UT, Grand Forks).
+        let p = Sky.polaris(at: SWDate.utc(year: 2026, month: 11, day: 30, hour: 4), location: gf)
+        // (PyEphem's apparent place includes aberration, which shifts Polaris's RA by ~0.4° but its
+        // position on the sky by only ~18 arcseconds — irrelevant on a polar-scope reticle.)
+        XCTAssertEqual(p.hourAngle, 22.98, accuracy: 0.06)
+        XCTAssertEqual(p.poleDistance, 0.621, accuracy: 0.01)
+    }
 }

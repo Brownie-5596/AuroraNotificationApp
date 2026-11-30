@@ -77,6 +77,19 @@ extension Sky {
         return acos(min(1, max(-1, a))) / rad
     }
 
+    /// Local mean sidereal time, degrees.
+    public static func localSiderealDegrees(_ date: Date, longitude: Double) -> Double {
+        normalize(gmstDegrees(date) + longitude)
+    }
+
+    /// Polaris for polar-aligning a telescope mount: its hour angle (hours, 0–24) and how far it
+    /// sits from the true celestial pole (degrees), for the equinox of `date`.
+    public static func polaris(at date: Date, location: ObserverLocation) -> (hourAngle: Double, poleDistance: Double) {
+        let p = precessFromJ2000(ra: 37.954561, dec: 89.264109, date: date)
+        let ha = normalize(localSiderealDegrees(date, longitude: location.longitude) - p.ra) / 15
+        return (ha, 90 - p.dec)
+    }
+
     /// "N", "NNE", … for an azimuth in degrees.
     public static func compassPoint(_ azimuth: Double) -> String {
         let names = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]

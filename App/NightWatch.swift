@@ -1,6 +1,8 @@
 import AVFoundation
 import AuroraKit
 import Foundation
+import UIKit
+import UserNotifications
 
 /// Keeps the app alive in the background so it can check conditions every few minutes.
 ///
@@ -16,6 +18,8 @@ final class NightWatch: ObservableObject {
 
     @Published private(set) var isRunning = false
     @Published private(set) var lastError: String?
+    /// Why the current interval was chosen (shown in Settings).
+    @Published private(set) var intervalReason = ""
 
     /// Minutes between checks while it's dark, and during the day.
     static let nightInterval: TimeInterval = 3 * 60
@@ -57,6 +61,7 @@ final class NightWatch: ObservableObject {
     }
 
     func start() {
+        UIDevice.current.isBatteryMonitoringEnabled = true
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
@@ -92,15 +97,52 @@ final class NightWatch: ObservableObject {
         isRunning = false
     }
 
-    /// Current check interval: every few minutes after dark, every 20 minutes in daylight.
+    /// Current check interval: every minute while you're out, every few minutes after dark
+    /// (10 on hopeless nights in smart mode), 20 minutes by day, slower on a low battery.
     var interval: TimeInterval {
+        let (seconds, reason) = chooseInterval()
+        if reason != intervalReason { intervalReason = reason }
+        return seconds
+    }
+
+    private func chooseInterval() -> (TimeInterval, String) {
         // `-nightWatchInterval 60` launch argument, used by the UI smoke test.
         let override = UserDefaults.standard.double(forKey: "nightWatchInterval")
-        if override > 0 { return override }
-        if outing { return 60 }
+        if override > 0 { return (override, "test interval") }
+        if outing { return (60, "every minute — you're out") }
+        let device = UIDevice.current
+        let unplugged = device.batteryState == .unplugged
+        if unplugged, device.batteryLevel >= 0, device.batteryLevel < 0.2 {
+            return (15 * 60, "every 15 min — battery below 20%")
+        }
         let location = Store.shared.settings.location
-        let dark = Sky.sunAltitude(at: Date(), for: location) < -6
-        return dark ? Self.nightInterval : Self.dayInterval
+        guard Sky.sunAltitude(at: Date(), for: location) < -6 else { return (Self.dayInterval, "every 20 min — daylight") }
+        let smart = UserDefaults.standard.object(forKey: "smartNightWatch") as? Bool ?? true
+        if smart && Self.hopelessNight() { return (10 * 60, "every 10 min — quiet night (smart mode)") }
+        return (Self.nightInterval, "every 3 min — dark")
+    }
+
+    /// Nothing tonight: quiet now, tonight's forecast below camera level, no CME due.
+    static func hopelessNight(now: Date = Date()) -> Bool {
+        let model = AppModel.shared
+        guard let nowcast = model.nowcast, nowcast.level == .quiet else { return false }
+        let tonight = model.nights.first { $0.daysAhead == 0 }
+        if (tonight?.maxKp ?? 9) >= model.location.visibility.camera { return false }
+        let cmeSoon = model.snapshot?.cmeArrivals.contains { abs($0.arrival.timeIntervalSince(now)) < 24 * 3600 } ?? false
+        return !cmeSoon
+    }
+
+    /// Below 10% and unplugged: stop (once) so the phone lasts the night, and say so.
+    private func pauseForBattery() -> Bool {
+        let device = UIDevice.current
+        guard !outing, device.batteryState == .unplugged, device.batteryLevel >= 0, device.batteryLevel < 0.1 else { return false }
+        stop()
+        Store.shared.log("Night Watch paused: battery \(Int(device.batteryLevel * 100))%")
+        let content = UNMutableNotificationContent()
+        content.title = "🔋 Night Watch paused"
+        content.body = "Battery is at \(Int(device.batteryLevel * 100))%. Open the app after charging to resume real-time checks."
+        Task { try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "nightwatch-battery", content: content, trigger: nil)) }
+        return true
     }
 
     private func tick() {
@@ -110,6 +152,7 @@ final class NightWatch: ObservableObject {
             stop()
             return
         }
+        if pauseForBattery() { return }
         if player?.isPlaying != true { resumeAudio() }
         // Time from when the last check *started*, so a slow check doesn't push the next one back.
         let last = max(lastStarted ?? .distantPast, Store.shared.lastCheck ?? .distantPast)

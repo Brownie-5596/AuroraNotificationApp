@@ -61,6 +61,7 @@ targets:
           - com.brownie5596.aurorawatch.refresh
           - com.brownie5596.aurorawatch.processing
         ITSAppUsesNonExemptEncryption: false
+        NSLocationWhenInUseUsageDescription: "Sets your observing location and points the compass. Your location stays on your phone."
 schemes:
   AuroraWatch:
     build:

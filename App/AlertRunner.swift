@@ -24,8 +24,8 @@ enum AlertRunner {
         let client = SpaceWeatherClient(nasaAPIKey: store.nasaAPIKey, quick: quick)
         let previous = store.loadSnapshot()
         let snapshot = quick
-            ? await client.fetchAlertSnapshot(location: settings.location, previous: previous)
-            : await client.fetchSnapshot(location: settings.location, previous: previous)
+            ? await client.fetchAlertSnapshot(location: settings.location, previous: previous, spots: settings.spots)
+            : await client.fetchSnapshot(location: settings.location, previous: previous, spots: settings.spots)
         if Task.isCancelled { return .failed }
         guard snapshot.latestMag != nil || !snapshot.kpForecast.isEmpty else {
             store.log("\(reason): refresh failed (\(snapshot.errors.keys.sorted().joined(separator: ", ")))")
@@ -46,6 +46,19 @@ enum AlertRunner {
         for alert in alerts { await Notifier.post(alert) }
         await Notifier.schedule(plans)
 
+        // Housekeeping after the alerts are out (all quick, local).
+        let nowcast = Outlook.nowcast(snapshot: snapshot, location: settings.location, goesThreshold: settings.goesJump,
+                                      groundThreshold: settings.groundChange, now: Date())
+        await AppHealth.updateLiveStatus(nowcast: nowcast, state: state, location: settings.location)
+        await AppHealth.scheduleDigests(snapshot: snapshot, settings: settings) { nightOf in
+            SkyCompute.digestExtras(snapshot: snapshot, settings: settings, nightOf: nightOf)
+        }
+        let today = Calendar.current.startOfDay(for: Date())
+        if (UserDefaults.standard.object(forKey: "expiryScheduledFor") as? Date) != today {
+            UserDefaults.standard.set(today, forKey: "expiryScheduledFor")
+            await AppHealth.scheduleExpiryReminders()
+        }
+
         store.lastCheck = Date()
         if ["background", "processing"].contains(reason) { store.lastBackgroundRun = Date() }
         store.log("\(reason): \(alerts.isEmpty ? "no new alerts" : alerts.map(\.title).joined(separator: ", "))"
@@ -53,6 +66,10 @@ enum AlertRunner {
         store.saveSnapshot(snapshot)
         let finalState = state
         await MainActor.run { AppModel.shared.apply(snapshot: snapshot, state: finalState) }
+        // Network check of the GitHub watcher (hourly at most) — never in iOS's short background slots.
+        if !["background", "processing", "shortcut"].contains(reason) {
+            await AppHealth.checkWatcher()
+        }
         return .done
     }
 }
