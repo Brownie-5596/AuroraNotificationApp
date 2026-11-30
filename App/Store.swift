@@ -32,6 +32,12 @@ final class Store {
         set { save(newValue, "alertState.v1") }
     }
 
+    /// Your "I saw it / I didn't" log, newest first.
+    var sightings: [Sighting] {
+        get { load("sightings.v1") ?? [] }
+        set { save(Array(newValue.prefix(500)), "sightings.v1") }
+    }
+
     var nasaAPIKey: String {
         get { defaults.string(forKey: "nasaAPIKey") ?? "" }
         set { defaults.set(newValue, forKey: "nasaAPIKey") }

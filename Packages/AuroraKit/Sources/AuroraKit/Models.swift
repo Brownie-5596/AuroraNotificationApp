@@ -307,6 +307,9 @@ public struct SpaceWeatherSnapshot: Codable {
     /// Planetary Kp for the last 30 days (for the 27-day repeat and the alert report card).
     public var kpHistory: [KpPoint] = []
     public var kpHistoryFetchedAt: Date?
+    /// Orbits of the bright satellites (ISS, Tiangong, Hubble) for pass predictions.
+    public var tles: [TLE] = []
+    public var tlesFetchedAt: Date?
     /// Observing weather (temperature, wind chill, humidity, dew, wind, jet stream).
     public var weather: [WeatherPoint] = []
     public var weatherFetchedAt: Date?
@@ -367,6 +370,8 @@ public struct SpaceWeatherSnapshot: Codable {
         enlilFetchedAt = v(.enlilFetchedAt, nil)
         kpHistory = v(.kpHistory, [])
         kpHistoryFetchedAt = v(.kpHistoryFetchedAt, nil)
+        tles = v(.tles, [])
+        tlesFetchedAt = v(.tlesFetchedAt, nil)
         weather = v(.weather, [])
         weatherFetchedAt = v(.weatherFetchedAt, nil)
         nearby = v(.nearby, [])

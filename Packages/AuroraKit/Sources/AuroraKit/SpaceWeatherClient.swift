@@ -11,7 +11,7 @@ public final class SpaceWeatherClient {
     public enum Feed: String, CaseIterable {
         case mag, wind, propagated, kp, kpForecast, kp1m, hemiPower, goesPrimary, goesSecondary, xray, flare
         case alerts, scales, ovation, threeDay, geomag, outlook27, enlil, clouds, wind7, predictedKp, ground, weather, nearby
-        case enlilModel, kpHistory
+        case enlilModel, kpHistory, satellites
     }
 
     let session: URLSession
@@ -121,6 +121,12 @@ public final class SpaceWeatherClient {
         async let enlilModel = attempt { () async throws -> [EnlilPoint]? in
             enlilFresh ? nil : try FeedParser.enlilSeries(try await self.data(self.swpc("/json/enlil_time_series.json"), session: self.optionalSession))
         }
+        // Satellite orbits drift slowly enough that twice a day is plenty for pass times.
+        let tlesFresh = !includeHistory || ((previous?.tlesFetchedAt.map { now.timeIntervalSince($0) < 12 * 3600 } ?? false)
+            && !(previous?.tles.isEmpty ?? true))
+        async let satellites = attempt { () async throws -> [TLE]? in
+            tlesFresh ? nil : try await self.fetchTLEs(catalogNumbers: Self.brightSatellites.map(\.id))
+        }
         async let kpHistory = attempt { () async throws -> [KpPoint]? in
             historyFresh ? nil : FeedParser.dailyKp(String(decoding: try await self.data(self.swpc("/text/daily-geomagnetic-indices.txt"), session: self.optionalSession), as: UTF8.self))
         }
@@ -186,6 +192,9 @@ public final class SpaceWeatherClient {
         snap.enlil = previous?.enlil ?? []
         snap.enlilFetchedAt = previous?.enlilFetchedAt
         if let v = take(await enlilModel, .enlilModel), let points = v { snap.enlil = points; snap.enlilFetchedAt = now }
+        snap.tles = previous?.tles ?? []
+        snap.tlesFetchedAt = previous?.tlesFetchedAt
+        if let v = take(await satellites, .satellites), let elements = v { snap.tles = elements; snap.tlesFetchedAt = now }
         snap.kpHistory = previous?.kpHistory ?? []
         snap.kpHistoryFetchedAt = previous?.kpHistoryFetchedAt
         if let v = take(await kpHistory, .kpHistory), let points = v, !points.isEmpty { snap.kpHistory = points; snap.kpHistoryFetchedAt = now }

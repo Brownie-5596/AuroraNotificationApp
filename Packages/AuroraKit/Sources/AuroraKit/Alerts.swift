@@ -644,6 +644,25 @@ public enum AlertEngine {
             }
         }
 
+        // Bright, high satellite passes: 10 minutes' warning.
+        if settings.issAlerts {
+            var count = 0
+            for tle in snapshot.tles {
+                let magnitude = SpaceWeatherClient.brightSatellites.first { $0.id == tle.catalogNumber }?.standardMagnitude ?? -1.8
+                guard magnitude <= 0.5 else { continue } // Hubble is too faint to be worth a notification
+                for pass in SatellitePasses.passes(for: tle, location: loc, from: now, hours: 48, standardMagnitude: magnitude)
+                where pass.isVisible && (pass.visiblePeakAltitude ?? pass.peakAltitude) >= settings.issMinPeak && count < 6 {
+                    guard let start = pass.visibleStart else { continue }
+                    let key = "pass-\(tle.catalogNumber)-\(Int(start.timeIntervalSince1970 / 60))"
+                    let alert = AuroraAlert(id: key, date: now, kind: .satellite, title: "🛰️ \(pass.name) in 10 minutes",
+                                            body: pass.summary(timeZone: tz) + ". It looks like a bright, steady star moving across the sky — no blinking lights.",
+                                            priority: 3, tags: ["artificial_satellite"])
+                    add(key, start.addingTimeInterval(-10 * 60), 1, alert)
+                    count += 1
+                }
+            }
+        }
+
         state.planned = Dictionary(plans.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         return plans
     }

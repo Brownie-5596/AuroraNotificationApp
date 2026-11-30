@@ -16,6 +16,17 @@ final class AppModel: ObservableObject {
     @Published private(set) var tonightPlan: ViewingPlan?
     @Published private(set) var history: [AuroraAlert] = []
     @Published private(set) var isRefreshing = false
+    // Stargazing and extras
+    @Published private(set) var stargazing: StargazingNight?
+    @Published private(set) var sky = SkyCompute.Result()
+    @Published private(set) var recap: NightRecap?
+    @Published private(set) var recurrence: [RecurrenceHint] = []
+    @Published private(set) var modelArrivals: [ModelArrival] = []
+    @Published private(set) var reportCard: ReportCard?
+    @Published private(set) var sightings: [Sighting] = []
+    @Published private(set) var calibration: CalibrationSuggestion?
+    private var skyKey = ""
+    private var skyComputedAt = Date.distantPast
     /// Set while alerts are snoozed / while you're out ("I'm heading out").
     @Published private(set) var snoozedUntil: Date?
     @Published private(set) var outUntil: Date?
@@ -44,6 +55,7 @@ final class AppModel: ObservableObject {
         }
         let state = Store.shared.alertState
         history = state.history.reversed()
+        sightings = Store.shared.sightings
         updateOuting(from: state)
         recompute()
     }
@@ -95,6 +107,45 @@ final class AppModel: ObservableObject {
         let tonight = Sky.currentNightOf(now: now, location: settings.location)
         tonightSky = Sky.nightSky(nightOf: tonight, location: settings.location)
         tonightPlan = Outlook.viewingPlan(snapshot: snapshot, location: settings.location, nightOf: tonight, now: now)
+        stargazing = Stargazing.night(snapshot: snapshot, location: settings.location, nightOf: tonight, now: now)
+        recap = Recap.lastNight(snapshot: snapshot, history: history, location: settings.location, now: now)
+        let observed = snapshot.allObservedKp
+        recurrence = Recurrence.hints(history: observed, location: settings.location, from: now)
+        modelArrivals = EnlilModel.arrivals(snapshot.enlil, from: now)
+        reportCard = ReportCard.make(history: history, kp: observed, location: settings.location, now: now)
+        calibration = Calibration.suggest(sightings: sightings, location: settings.location)
+        recomputeSky(snapshot: snapshot, nightOf: tonight, now: now)
+    }
+
+    /// Planets, satellite passes, sky events and meteors: computed off the main thread, at most
+    /// every 15 minutes unless the night, place or settings change.
+    private func recomputeSky(snapshot: SpaceWeatherSnapshot, nightOf: Date, now: Date, force: Bool = false) {
+        let s = settings
+        let key = "\(nightOf.timeIntervalSince1970)|\(s.location.latitude),\(s.location.longitude)|\(s.skyQuality.rawValue)|\(snapshot.tles.map(\.epoch.timeIntervalSince1970))"
+        guard force || key != skyKey || now.timeIntervalSince(skyComputedAt) > 15 * 60 else { return }
+        skyKey = key
+        skyComputedAt = now
+        Task.detached(priority: .utility) {
+            let result = SkyCompute.compute(snapshot: snapshot, settings: s, nightOf: nightOf, now: now)
+            await MainActor.run { AppModel.shared.sky = result }
+        }
+    }
+
+    func addSighting(_ sighting: Sighting) {
+        sightings.insert(sighting, at: 0)
+        Store.shared.sightings = sightings
+        calibration = Calibration.suggest(sightings: sightings, location: settings.location)
+    }
+
+    func deleteSightings(at offsets: IndexSet) {
+        sightings.remove(atOffsets: offsets)
+        Store.shared.sightings = sightings
+        calibration = Calibration.suggest(sightings: sightings, location: settings.location)
+    }
+
+    /// Applies (or with nil, removes) your personal Kp adjustment.
+    func applyCalibration(_ offset: Double?) {
+        settings.location.kpOffset = offset
     }
 
     func clearHistory() {
