@@ -78,7 +78,9 @@ struct TonightStarsCard: View {
     var body: some View {
         let loc = settings.location
         let lt = LocalTime(tz: loc.timeZone)
-        let window = night.focusWindow(now: Date())
+        // On a poor night, talk about the evening rather than a "best" sliver of it.
+        let worthIt = night.score >= 15
+        let window = worthIt ? night.focusWindow(now: Date()) : night.eveningWindow(now: Date())
         let clouds = night.meanCloud(in: window)
         let weather = Stargazing.weather(at: window.start.addingTimeInterval(1800), snapshot: snapshot)
         Card(title: "Tonight's sky", systemImage: "sparkles", info: .stargazing) {
@@ -94,7 +96,7 @@ struct TonightStarsCard: View {
                 .accessibilityLabel("Stargazing score \(night.score) out of 100")
                 VStack(alignment: .leading, spacing: 4) {
                     Text(night.verdict).font(.headline)
-                    if let best = night.best {
+                    if worthIt, let best = night.best {
                         Text("Best \(lt.time(best.start)) – \(lt.time(best.end))").font(.subheadline).foregroundStyle(Theme.aurora)
                     }
                     Text("\(night.darkMinutes / 60) h \(night.darkMinutes % 60) min of full darkness").font(.caption).foregroundStyle(.secondary)
