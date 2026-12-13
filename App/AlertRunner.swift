@@ -44,8 +44,8 @@ enum AlertRunner {
         state.outUntil = latest.outUntil
         // …and nothing booked for before a snooze that was just tapped.
         let snoozeEnd = state.isSnoozed(now: Date()) ? state.snoozedUntil : nil
-        let plansToBook = plans.filter { plan in snoozeEnd.map { plan.fireDate >= $0 } ?? true }
-        state.planned = state.planned.filter { entry in snoozeEnd.map { entry.value.fireDate >= $0 } ?? true }
+        let plansToBook = plans.filter { plan in plan.ignoresSnooze || snoozeEnd.map { plan.fireDate >= $0 } ?? true }
+        state.planned = state.planned.filter { entry in entry.value.ignoresSnooze || snoozeEnd.map { entry.value.fireDate >= $0 } ?? true }
         store.alertState = state
         for alert in alerts { await Notifier.post(alert) }
         await Notifier.schedule(plansToBook)
@@ -57,11 +57,12 @@ enum AlertRunner {
         await AppHealth.scheduleDigests(snapshot: snapshot, settings: settings) { nightOf in
             SkyCompute.digestExtras(snapshot: snapshot, settings: settings, nightOf: nightOf)
         }
-        // Re-book expiry reminders whenever the signature changes (e.g. after a SideStore refresh).
+        // Re-book expiry reminders whenever the signature changes (e.g. after a SideStore refresh);
+        // only remember it once they're booked, so a refused booking is retried on the next check.
         let expiryKey = AppHealth.signatureExpiry?.timeIntervalSince1970 ?? 0
-        if UserDefaults.standard.double(forKey: "expiryScheduledFor") != expiryKey {
+        if UserDefaults.standard.double(forKey: "expiryScheduledFor") != expiryKey,
+           await AppHealth.scheduleExpiryReminders() {
             UserDefaults.standard.set(expiryKey, forKey: "expiryScheduledFor")
-            await AppHealth.scheduleExpiryReminders()
         }
 
         store.lastCheck = Date()
@@ -128,6 +129,8 @@ enum Notifier {
         let center = UNUserNotificationCenter.current()
         let ids = await center.pendingNotificationRequests().filter { request in
             guard request.identifier.hasPrefix("plan-") || request.identifier.hasPrefix("remind-dark-") else { return false }
+            // ISS and meteor reminders aren't aurora alerts: a snooze leaves them in place.
+            if PlannedAlert.ignoresSnooze(notificationID: request.identifier) { return false }
             let fire = (request.trigger as? UNTimeIntervalNotificationTrigger)?.nextTriggerDate() ?? .distantFuture
             return fire < date
         }.map(\.identifier)

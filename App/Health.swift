@@ -22,11 +22,15 @@ enum AppHealth {
         return dict["ExpirationDate"] as? Date
     }()
 
-    /// Books reminders a day and three hours before the app stops opening.
-    static func scheduleExpiryReminders() async {
+    /// Books reminders a day and three hours before the app stops opening. False when they couldn't
+    /// be booked (notifications not allowed yet, or iOS refused), so the caller tries again later.
+    static func scheduleExpiryReminders() async -> Bool {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: ["expiry-1d", "expiry-3h"])
-        guard let expiry = signatureExpiry, expiry > Date() else { return }
+        guard let expiry = signatureExpiry, expiry > Date() else { return true }
+        let status = await center.notificationSettings().authorizationStatus
+        guard [.authorized, .provisional, .ephemeral].contains(status) else { return false }
+        var booked = true
         let when = TimeText.dayTime(expiry, .current)
         for (id, lead, title) in [("expiry-1d", 24.0 * 3600, "Aurora Watch expires tomorrow"), ("expiry-3h", 3.0 * 3600, "Aurora Watch expires in 3 hours")] {
             let fire = expiry.addingTimeInterval(-lead)
@@ -35,9 +39,14 @@ enum AppHealth {
             content.title = "⏳ " + title
             content.body = "It stops opening at \(when) — and then no alerts. Open SideStore and refresh it (on Wi-Fi, with the VPN/LocalDevVPN on)."
             content.sound = .default
-            try? await center.add(UNNotificationRequest(identifier: id, content: content,
-                                                        trigger: UNTimeIntervalNotificationTrigger(timeInterval: fire.timeIntervalSinceNow, repeats: false)))
+            do {
+                try await center.add(UNNotificationRequest(identifier: id, content: content,
+                                                           trigger: UNTimeIntervalNotificationTrigger(timeInterval: fire.timeIntervalSinceNow, repeats: false)))
+            } catch {
+                booked = false
+            }
         }
+        return booked
     }
 
     // MARK: GitHub watcher

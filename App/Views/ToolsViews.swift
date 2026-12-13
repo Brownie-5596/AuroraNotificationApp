@@ -2,6 +2,7 @@ import AuroraKit
 import CoreLocation
 import CoreMotion
 import SwiftUI
+import UIKit
 
 // MARK: - Where to look (compass)
 
@@ -27,6 +28,7 @@ final class OrientationModel: NSObject, ObservableObject, CLLocationManagerDeleg
 
     private let manager = CLLocationManager()
     private let motion = CMMotionManager()
+    private var orientationObserver: NSObjectProtocol?
 
     func start() {
         manager.delegate = self
@@ -39,6 +41,16 @@ final class OrientationModel: NSObject, ObservableObject, CLLocationManagerDeleg
         }
         if CLLocationManager.headingAvailable() {
             manager.headingFilter = 1
+            if orientationObserver == nil {
+                // The screen rotates to landscape: measure the heading from the top as the phone is held.
+                UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+                orientationObserver = NotificationCenter.default.addObserver(
+                    forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                    guard let self else { return }
+                    Task { @MainActor in self.applyOrientation() }
+                }
+            }
+            applyOrientation()
             manager.startUpdatingHeading()
         } else {
             available = false
@@ -58,6 +70,21 @@ final class OrientationModel: NSObject, ObservableObject, CLLocationManagerDeleg
         manager.stopUpdatingHeading()
         manager.stopUpdatingLocation()
         motion.stopDeviceMotionUpdates()
+        if let orientationObserver {
+            NotificationCenter.default.removeObserver(orientationObserver)
+            UIDevice.current.endGeneratingDeviceOrientationNotifications()
+        }
+        orientationObserver = nil
+    }
+
+    private func applyOrientation() {
+        switch UIDevice.current.orientation {
+        case .portrait: manager.headingOrientation = .portrait
+        case .portraitUpsideDown: manager.headingOrientation = .portraitUpsideDown
+        case .landscapeLeft: manager.headingOrientation = .landscapeLeft
+        case .landscapeRight: manager.headingOrientation = .landscapeRight
+        default: break // flat or unknown: keep the last one
+        }
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -318,10 +345,11 @@ struct PolarAlignmentView: View {
     }
 
     func clockText(_ clock: Double) -> String {
-        var h = Int(clock.rounded(.down))
-        let half = clock - Double(h) >= 0.5
+        // To the nearest half hour (11.8 → 12, not 11:30).
+        let halves = Int((clock * 2).rounded()) % 24
+        var h = halves / 2
         if h == 0 { h = 12 }
-        return half ? "\(h):30" : "\(h)"
+        return halves % 2 == 1 ? "\(h):30" : "\(h)"
     }
 
     func reticle(angle: Double) -> some View {

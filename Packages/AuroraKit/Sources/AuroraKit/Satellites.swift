@@ -812,18 +812,26 @@ extension SpaceWeatherClient {
     }
 
     func fetchTLE(catalogNumber number: Int) async throws -> TLE {
-        do {
+        // Both sources at once (8 s timeout each), so a hung CelesTrak can't double the wait;
+        // CelesTrak's answer wins when both come back.
+        async let celestrak = attempt { () async throws -> TLE in
             let url = URL(string: "https://celestrak.org/NORAD/elements/gp.php?CATNR=\(number)&FORMAT=TLE")!
-            let text = String(decoding: try await data(url, session: optionalSession), as: UTF8.self)
+            let text = String(decoding: try await self.data(url, session: self.optionalSession), as: UTF8.self)
             guard let tle = TLE.parse(text).first(where: { $0.catalogNumber == number }) else {
                 throw URLError(.cannotParseResponse, userInfo: [NSLocalizedDescriptionKey: "CelesTrak has no elements for \(number)"])
             }
             return tle
-        } catch let celestrakError {
-            do {
-                let url = URL(string: "https://tle.ivanstanojevic.me/api/tle/\(number)")!
-                return try Self.tleFromJSON(try await data(url, session: optionalSession), catalogNumber: number)
-            } catch {
+        }
+        async let mirror = attempt { () async throws -> TLE in
+            let url = URL(string: "https://tle.ivanstanojevic.me/api/tle/\(number)")!
+            return try Self.tleFromJSON(try await self.data(url, session: self.optionalSession), catalogNumber: number)
+        }
+        switch await celestrak {
+        case .success(let tle): return tle
+        case .failure(let celestrakError):
+            switch await mirror {
+            case .success(let tle): return tle
+            case .failure(let error):
                 throw URLError(.cannotLoadFromNetwork, userInfo: [NSLocalizedDescriptionKey:
                     "CelesTrak: \(describe(celestrakError)); fallback: \(describe(error))"])
             }

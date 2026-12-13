@@ -23,7 +23,9 @@ struct StargazingView: View {
                                 }
                                 MoonCard(sky: model.tonightSky, events: model.sky.events, location: model.location).id("moon")
                                 PlanetsCard(planets: model.sky.planets, location: model.location).id("planets")
-                                PassesCard(passes: model.sky.passes, hasOrbits: !snapshot.tles.isEmpty, location: model.location).id("passes")
+                                PassesCard(passes: model.sky.passes, hasOrbits: !snapshot.tles.isEmpty,
+                                           newestOrbit: snapshot.tles.map(\.epoch).max(),
+                                           location: model.location).id("passes")
                             }
                             Group {
                                 MeteorsCard(tonight: model.sky.meteorsTonight, outlook: model.sky.meteorOutlook, settings: model.settings).id("meteors")
@@ -269,14 +271,20 @@ struct PlanetsCard: View {
 struct PassesCard: View {
     var passes: [SatellitePass]
     var hasOrbits: Bool
+    /// Epoch of the newest orbit; when it's older than `SatellitePasses.maxElementAge` no passes are computed.
+    var newestOrbit: Date? = nil
     var location: ObserverLocation
 
     var body: some View {
         let lt = LocalTime(tz: location.timeZone)
         let upcoming = passes.filter { ($0.visibleEnd ?? $0.set) > Date() }.prefix(8)
+        let orbitsStale = newestOrbit.map { Date().timeIntervalSince($0) >= SatellitePasses.maxElementAge } ?? false
         Card(title: "ISS & bright satellites", systemImage: "airplane", info: .satellites) {
             if !hasOrbits {
                 Text("Orbit data will download with the next full refresh.").font(.caption).foregroundStyle(.secondary)
+            } else if orbitsStale && upcoming.isEmpty {
+                Text("Orbit data is out of date — passes will return after the next successful download.")
+                    .font(.caption).foregroundStyle(.secondary)
             } else if upcoming.isEmpty {
                 Text("No visible passes in the next 3 days. (Passes are only visible around dusk and dawn, when you're in the dark and the satellite is still in sunlight.)")
                     .font(.caption).foregroundStyle(.secondary)
@@ -465,9 +473,10 @@ enum SkyTargets {
     static func aurora(location: ObserverLocation, nowcast: Nowcast?) -> CompassTarget {
         let bearing = Geomagnetic.poleBearing(from: location)
         var low: Double?, high: Double?
-        if let e = nowcast?.ovation?.edgeElevation, e > 0 {
+        if let ov = nowcast?.ovation, let e = ov.edgeElevation, e > 0 {
             low = e
-            high = min(90, e + 15)
+            // The band's top (~250 km up) over the same edge, as the Kp path computes it.
+            high = ov.edgeDistanceKm.map { $0 <= 0 ? 90 : Geomagnetic.elevation(distanceKm: $0, height: 250) } ?? min(90, e + 15)
         } else if let kp = nowcast?.estimatedKp, let band = Geomagnetic.auroraElevation(kp: max(kp, nowcast?.predictedKp?.kp ?? 0), location: location) {
             low = band.bottom
             high = band.top

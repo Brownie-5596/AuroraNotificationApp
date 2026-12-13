@@ -215,7 +215,8 @@ struct SightingSheet: View {
 
 struct ReportCardSection: View {
     @EnvironmentObject var model: AppModel
-    @State private var logging = false
+    /// Owned by the enclosing List: a sheet attached to a Section would attach to each of its rows.
+    @Binding var logging: Bool
 
     var body: some View {
         let lt = LocalTime(tz: model.location.timeZone)
@@ -274,7 +275,6 @@ struct ReportCardSection: View {
             Text("Logging what you saw (and didn't) lets the app learn your sky and adjust the Kp it says you need.")
         }
         .listRowBackground(Theme.card)
-        .sheet(isPresented: $logging) { SightingSheet().redLightAware() }
     }
 
     func stat(_ title: String, _ hits: Int, _ total: Int, _ meaning: String) -> some View {

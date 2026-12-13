@@ -32,6 +32,13 @@ public struct ObserverLocation: Codable, Hashable {
 
     public var visibility: VisibilityThresholds { VisibilityThresholds(location: self) }
 
+    /// Same coordinates and time zone — whatever the name or personal Kp adjustment — so forecasts
+    /// fetched for one are still good for the other.
+    public func isSamePlace(_ other: ObserverLocation?) -> Bool {
+        guard let other else { return false }
+        return latitude == other.latitude && longitude == other.longitude && timeZoneID == other.timeZoneID
+    }
+
     /// The same place with a different personal Kp adjustment.
     public func with(kpOffset: Double?) -> ObserverLocation {
         var copy = self

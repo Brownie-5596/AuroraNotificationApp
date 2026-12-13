@@ -155,7 +155,10 @@ struct SettingsView: View {
         Section {
             Toggle("Daily summary of tonight", isOn: $model.settings.digestEnabled)
             if model.settings.digestEnabled {
-                DatePicker("Time", selection: digestTime, displayedComponents: .hourAndMinute)
+                // In the location's time zone, which is how the summary is booked.
+                DatePicker("Time (\(model.location.timeZone.abbreviation() ?? model.location.timeZoneID))",
+                           selection: digestTime, displayedComponents: .hourAndMinute)
+                    .environment(\.timeZone, model.location.timeZone)
             }
             Toggle("Morning recap when something happened", isOn: $model.settings.recapEnabled)
         } header: {
@@ -167,9 +170,9 @@ struct SettingsView: View {
 
     var digestTime: Binding<Date> {
         Binding(
-            get: { Calendar.current.date(bySettingHour: model.settings.digestHour, minute: model.settings.digestMinute, second: 0, of: Date()) ?? Date() },
+            get: { model.location.calendar.date(bySettingHour: model.settings.digestHour, minute: model.settings.digestMinute, second: 0, of: Date()) ?? Date() },
             set: { date in
-                let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+                let c = model.location.calendar.dateComponents([.hour, .minute], from: date)
                 model.settings.digestHour = c.hour ?? 16
                 model.settings.digestMinute = c.minute ?? 0
             }
@@ -189,6 +192,14 @@ struct SettingsView: View {
                 TextField("owner/repo", text: $watcherRepo)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .font(.caption.monospaced())
+                    // A different repo: forget the old one's status (and its 1-hour throttle).
+                    .onChange(of: watcherRepo) { _ in
+                        AppHealth.watcherStatus = nil
+                        watcherStatus = nil
+                    }
+                    .onSubmit {
+                        Task { watcherStatus = await AppHealth.checkWatcher(force: true) }
+                    }
                 if let status = watcherStatus {
                     LabeledContent("Last watcher run", value: status.lastRun.map { ago($0) } ?? (status.error ?? "Unknown"))
                         .foregroundStyle(status.isStale() || status.failed ? .orange : .primary)

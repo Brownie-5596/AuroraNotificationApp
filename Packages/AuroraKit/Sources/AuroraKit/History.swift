@@ -180,7 +180,8 @@ public struct ReportCard: Codable, Hashable {
                 guard end <= now else { continue }
                 let after = maxKp(alert.date, end)
                 let hit = after.map { $0 >= thresholds.camera }
-                rt += 1
+                // No Kp for the window ("no data"): listed, but not counted either way.
+                if after != nil { rt += 1 }
                 if hit == true { rtHit += 1 }
                 lines.append(Line(alert: alert, kpAfter: after, hit: hit))
             case .forecastTonight, .forecastTomorrow, .forecastEarly:
@@ -188,7 +189,7 @@ public struct ReportCard: Codable, Hashable {
                       let dark = Sky.darkWindow(nightOf: nightOf, location: location, sunAltitude: -6), dark.end <= now else { continue }
                 let actual = maxKp(dark.start, dark.end)
                 let hit = actual.map { $0 >= forecastKp - 1 }
-                fc += 1
+                if actual != nil { fc += 1 }
                 if hit == true { fcHit += 1 }
                 lines.append(Line(alert: alert, kpAfter: actual, hit: hit))
             default:

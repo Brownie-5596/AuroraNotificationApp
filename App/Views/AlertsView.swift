@@ -5,6 +5,7 @@ struct AlertsView: View {
     @EnvironmentObject var model: AppModel
     /// `-alertsSection 2` opens the report card (UI smoke test).
     @State private var source = UserDefaults.standard.integer(forKey: "alertsSection")
+    @State private var loggingSighting = false
 
     var body: some View {
         NavigationStack {
@@ -20,11 +21,12 @@ struct AlertsView: View {
                 switch source {
                 case 0: myAlerts
                 case 1: noaaAlerts
-                default: ReportCardSection()
+                default: ReportCardSection(logging: $loggingSighting)
                 }
             }
             .scrollContentBackground(.hidden)
             .refreshable { await model.refresh() }
+            .sheet(isPresented: $loggingSighting) { SightingSheet().redLightAware() }
             .navigationTitle("Alerts")
             .toolbar {
                 if source == 0 && !model.history.isEmpty {

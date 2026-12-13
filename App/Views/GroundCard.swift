@@ -61,7 +61,7 @@ struct OutingBanner: View {
                    button: "I'm back")
         } else if let until = model.snoozedUntil {
             banner(icon: "moon.zzz", title: "Alerts snoozed until \(lt.dayTime(until))",
-                   detail: "No real-time alerts until then. CME news and forecasts for later nights still come through.",
+                   detail: "No real-time alerts until then. CME news, forecasts for later nights, and ISS and meteor reminders still come through.",
                    button: "Resume")
         }
     }

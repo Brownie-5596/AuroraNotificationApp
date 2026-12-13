@@ -106,7 +106,7 @@ public final class SpaceWeatherClient {
 
         let reuseOutlook = previous.flatMap { p in p.outlookFetchedAt.map { now.timeIntervalSince($0) < 6 * 3600 && !p.outlook27.isEmpty } } ?? false
         let reuseCME = Self.skipCME(previous, now: now)
-        let sameLocation = previous?.location == location
+        let sameLocation = location.isSamePlace(previous?.location)
         let reuseClouds = sameLocation && (previous.flatMap { p in p.cloudsFetchedAt.map { now.timeIntervalSince($0) < 2 * 3600 && !p.clouds.isEmpty } } ?? false)
 
         let station = GroundStation.nearest(to: location)
@@ -119,10 +119,11 @@ public final class SpaceWeatherClient {
         // NOAA's model run (~1.6 MB) updates a few times a day; the 30-day Kp once a day.
         let enlilFresh = !includeHistory || Self.recentlyTried(previous, .enlilModel, now: now)
             || (!(previous?.enlil.isEmpty ?? true) && (previous?.enlilFetchedAt.map { now.timeIntervalSince($0) < 3 * 3600 } ?? false))
-        let historyFresh = !includeHistory || !(previous?.kpHistory.isEmpty ?? true) && (previous?.kpHistoryFetchedAt.map { now.timeIntervalSince($0) < 6 * 3600 } ?? false)
+        let historyFresh = !includeHistory || Self.recentlyTried(previous, .kpHistory, now: now)
+            || (!(previous?.kpHistory.isEmpty ?? true) && (previous?.kpHistoryFetchedAt.map { now.timeIntervalSince($0) < 6 * 3600 } ?? false))
         async let enlilModel = attempt { () async throws -> [EnlilPoint]? in
-            // ~1.6 MB: the regular session's longer timeout, so a slow connection can finish it.
-            enlilFresh ? nil : try FeedParser.enlilSeries(try await self.data(self.swpc("/json/enlil_time_series.json")))
+            // ~1.6 MB, but optional: the short timeout so it can't hold up the refresh (a failure backs off 30 min).
+            enlilFresh ? nil : try FeedParser.enlilSeries(try await self.data(self.swpc("/json/enlil_time_series.json"), session: self.optionalSession))
         }
         // Satellite orbits drift slowly enough that twice a day is plenty for pass times.
         let tlesFresh = !includeHistory || Self.recentlyTried(previous, .satellites, now: now)
@@ -194,6 +195,7 @@ public final class SpaceWeatherClient {
         apply(await extras, to: &snap)
         if !enlilFresh { snap.triedAt[Feed.enlilModel.rawValue] = now }
         if !tlesFresh { snap.triedAt[Feed.satellites.rawValue] = now }
+        if !historyFresh { snap.triedAt[Feed.kpHistory.rawValue] = now }
         snap.enlil = previous?.enlil ?? []
         snap.enlilFetchedAt = previous?.enlilFetchedAt
         if let v = take(await enlilModel, .enlilModel), let points = v { snap.enlil = points; snap.enlilFetchedAt = now }
@@ -254,7 +256,7 @@ public final class SpaceWeatherClient {
     /// into `previous`'s history; everything else not needed for alerts is carried over from `previous`.
     public func fetchAlertSnapshot(location: ObserverLocation, previous: SpaceWeatherSnapshot?, now: Date = Date(),
                                    spots: [Spot] = []) async -> SpaceWeatherSnapshot {
-        let sameLocation = previous?.location == location
+        let sameLocation = location.isSamePlace(previous?.location)
         var snap = previous ?? SpaceWeatherSnapshot(fetchedAt: now)
         snap.location = location
         snap.fetchedAt = now
@@ -285,7 +287,10 @@ public final class SpaceWeatherClient {
             guard let station else { return [] }
             return try await self.fetchGround(station: station, previous: previousGround, hours: 3, now: now)
         }
-        async let extras = fetchWeatherExtras(location: location, previous: previous, spots: spots, now: now)
+        // Observing weather and nearby clouds aren't needed for the alert rules' timing: carry them
+        // over here and let the full refresh update them, so they can't hold up this fast check.
+        async let extras = fetchWeatherExtras(location: location, previous: previous, spots: spots, now: now,
+                                              includeWeather: false, includeNearby: false)
         let cmeFresh = Self.skipCME(previous, now: now)
         async let cme = attempt { () async throws -> [CMEArrival]? in
             if cmeFresh { return nil }
@@ -356,18 +361,20 @@ public final class SpaceWeatherClient {
         var previousWeatherAt: Date?
         var previousNearby: [SpotClouds]
         var previousNearbyAt: Date?
+        /// `previous` was for the same nearby places, so its key (and any back-off on it) still applies.
+        var sameNearbyKey: Bool
         var tried: [Feed]
         var now: Date
     }
 
     func fetchWeatherExtras(location: ObserverLocation, previous: SpaceWeatherSnapshot?, spots: [Spot], now: Date,
-                            includeWeather: Bool = true) async -> WeatherExtras {
-        let sameLocation = previous?.location == location
+                            includeWeather: Bool = true, includeNearby: Bool = true) async -> WeatherExtras {
+        let sameLocation = location.isSamePlace(previous?.location)
         let key = NearbySky.key(home: location, spots: spots)
         let weatherFresh = !includeWeather || (sameLocation && Self.recentlyTried(previous, .weather, now: now))
             || (sameLocation && !(previous?.weather.isEmpty ?? true)
                 && (previous?.weatherFetchedAt.map { now.timeIntervalSince($0) < 2 * 3600 } ?? false))
-        let nearbyFresh = (previous?.nearbyKey == key && Self.recentlyTried(previous, .nearby, now: now))
+        let nearbyFresh = !includeNearby || (previous?.nearbyKey == key && Self.recentlyTried(previous, .nearby, now: now))
             || (previous?.nearbyKey == key && !(previous?.nearby.isEmpty ?? true)
                 && (previous?.nearbyFetchedAt.map { now.timeIntervalSince($0) < 2 * 3600 } ?? false))
         async let weather = attempt { () async throws -> [WeatherPoint]? in
@@ -395,7 +402,8 @@ public final class SpaceWeatherClient {
                              previousWeather: sameLocation ? previous?.weather ?? [] : [],
                              previousWeatherAt: sameLocation ? previous?.weatherFetchedAt : nil,
                              previousNearby: keepNearby ? previous?.nearby ?? [] : [],
-                             previousNearbyAt: keepNearby ? previous?.nearbyFetchedAt : nil, tried: tried, now: now)
+                             previousNearbyAt: keepNearby ? previous?.nearbyFetchedAt : nil, sameNearbyKey: keepNearby,
+                             tried: tried, now: now)
     }
 
     /// A failed (or any) attempt at `feed` in the last 30 minutes — don't hammer a struggling source.
@@ -409,7 +417,7 @@ public final class SpaceWeatherClient {
         snap.weatherFetchedAt = extras.previousWeatherAt
         snap.nearby = extras.previousNearby
         snap.nearbyFetchedAt = extras.previousNearbyAt
-        snap.nearbyKey = extras.previousNearby.isEmpty ? nil : extras.key
+        snap.nearbyKey = extras.previousNearby.isEmpty && !extras.sameNearbyKey ? nil : extras.key
         switch extras.weather {
         case .success(let points)?: snap.weather = points; snap.weatherFetchedAt = snap.fetchedAt
         case .failure(let error)?: snap.errors[Feed.weather.rawValue] = describe(error)
@@ -417,7 +425,10 @@ public final class SpaceWeatherClient {
         }
         switch extras.nearby {
         case .success(let places)?: snap.nearby = places; snap.nearbyKey = extras.key; snap.nearbyFetchedAt = snap.fetchedAt
-        case .failure(let error)?: snap.errors[Feed.nearby.rawValue] = describe(error)
+        case .failure(let error)?:
+            snap.errors[Feed.nearby.rawValue] = describe(error)
+            // Remember which places were tried, so the 30-minute back-off applies even with no earlier data.
+            snap.nearbyKey = extras.key
         case nil: break
         }
     }

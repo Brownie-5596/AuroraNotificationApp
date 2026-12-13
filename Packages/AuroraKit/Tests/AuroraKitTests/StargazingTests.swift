@@ -421,6 +421,55 @@ final class StargazingTests: XCTestCase {
         XCTAssertFalse(SpaceWeatherClient.recentlyTried(previous, .nearby, now: previous.fetchedAt))
     }
 
+    func testFailedNearbyFetchStillBacksOff() {
+        let client = SpaceWeatherClient()
+        let t = SWDate.utc(year: 2026, month: 11, day: 30)
+        var snap = SpaceWeatherSnapshot(fetchedAt: t)
+        // First try fails with nothing saved before: the places' key is kept so the back-off applies.
+        client.apply(.init(weather: nil, nearby: .failure(URLError(.timedOut)), key: "k", previousWeather: [], previousWeatherAt: nil,
+                           previousNearby: [], previousNearbyAt: nil, sameNearbyKey: false, tried: [.nearby], now: t), to: &snap)
+        XCTAssertEqual(snap.nearbyKey, "k")
+        XCTAssertTrue(SpaceWeatherClient.recentlyTried(snap, .nearby, now: t.addingTimeInterval(10 * 60)))
+        // A skipped (backed-off) check for the same places keeps the key too.
+        client.apply(.init(weather: nil, nearby: nil, key: "k", previousWeather: [], previousWeatherAt: nil,
+                           previousNearby: [], previousNearbyAt: nil, sameNearbyKey: true, tried: [], now: t), to: &snap)
+        XCTAssertEqual(snap.nearbyKey, "k")
+    }
+
+    func testKpAdjustmentIsStillTheSamePlace() {
+        XCTAssertTrue(gf.isSamePlace(gf.with(kpOffset: -0.5)))
+        XCTAssertFalse(gf.isSamePlace(ObserverLocation(name: "Fargo", latitude: 46.88, longitude: -96.79, timeZoneID: "America/Chicago")))
+        XCTAssertFalse(gf.isSamePlace(nil))
+    }
+
+    func testReportCardLeavesOutAlertsWithoutKp() {
+        let t = SWDate.utc(year: 2026, month: 11, day: 20, hour: 4)
+        let kp = [KpPoint(time: SWDate.utc(year: 2026, month: 11, day: 20, hour: 3), kp: 4.33, kind: .observed)]
+        let history = [
+            AuroraAlert(id: "activity-1", date: t, kind: .activity, title: "", body: "", priority: 3),
+            AuroraAlert(id: "activity-2", date: t.addingTimeInterval(3 * 86400), kind: .activity, title: "", body: "", priority: 3),
+        ]
+        let card = ReportCard.make(history: history, kp: kp, location: gf, now: SWDate.utc(year: 2026, month: 11, day: 29, hour: 23))
+        XCTAssertEqual(card.realtimeTotal, 1, "the alert with no Kp data isn't a miss")
+        XCTAssertEqual(card.realtimeHits, 1)
+        XCTAssertEqual(card.lines.count, 2, "still listed as 'no data'")
+    }
+
+    func testSnoozeKeepsMeteorAndISSReminders() throws {
+        let now = SWDate.utc(year: 2026, month: 12, day: 12, hour: 18)
+        var settings = AlertSettings()
+        settings.skyQuality = .rural
+        settings.forecastEnabled = false
+        var state = AlertState()
+        state.snooze(until: now.addingTimeInterval(3 * 86400))
+        let plans = AlertEngine.plan(snapshot: SpaceWeatherSnapshot(fetchedAt: now), settings: settings, state: &state, now: now)
+        let gem = try XCTUnwrap(plans.first { $0.key.hasPrefix("meteor-GEM") }, "\(plans.map(\.key))")
+        XCTAssertTrue(gem.ignoresSnooze)
+        XCTAssertTrue(PlannedAlert.ignoresSnooze(notificationID: gem.notificationID))
+        XCTAssertTrue(PlannedAlert.ignoresSnooze(notificationID: "plan-pass-25544-29000000"))
+        XCTAssertFalse(PlannedAlert.ignoresSnooze(notificationID: "plan-forecastTonight-2026-12-13-15"))
+    }
+
     func testOvercastNightFocusesOnDarkHours() {
         let evening = SWDate.utc(year: 2026, month: 12, day: 8, hour: 20) // 2 PM CST
         var snap = SpaceWeatherSnapshot(fetchedAt: evening)

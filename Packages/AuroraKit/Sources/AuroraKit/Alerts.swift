@@ -239,6 +239,14 @@ public struct PlannedAlert: Codable, Hashable {
 
     /// Identifier for the pending iOS notification.
     public var notificationID: String { "plan-\(key)" }
+
+    /// ISS passes and meteor peaks aren't aurora alerts, so snoozing aurora alerts leaves them be.
+    public var ignoresSnooze: Bool { alert.kind == .meteor || alert.kind == .satellite }
+
+    /// The same test for a pending notification's identifier.
+    public static func ignoresSnooze(notificationID id: String) -> Bool {
+        id.hasPrefix("plan-meteor-") || id.hasPrefix("plan-pass-")
+    }
 }
 
 public enum TimeText {
@@ -596,9 +604,10 @@ public enum AlertEngine {
             // Keep reminders that are about to go off: the scheduler leaves an already-booked one
             // in place, so a check in its last minute must not drop it.
             guard fireDate > now else { return }
-            if let until = state.snoozedUntil, fireDate < until { return }
+            let plan = PlannedAlert(key: key, fireDate: fireDate, value: value, alert: alert)
+            if let until = state.snoozedUntil, fireDate < until, !plan.ignoresSnooze { return }
             if let rec = state.sent[key], value < rec.value + 1 { return }
-            plans.append(PlannedAlert(key: key, fireDate: fireDate, value: value, alert: alert))
+            plans.append(plan)
         }
 
         if settings.forecastEnabled {

@@ -72,7 +72,7 @@ enum OutingControl {
         update { state in
             state.snooze(until: until)
             // Reminders that would have gone off during the snooze are dropped below.
-            state.planned = state.planned.filter { $0.value.fireDate >= until }
+            state.planned = state.planned.filter { $0.value.ignoresSnooze || $0.value.fireDate >= until }
         }
         await Notifier.dropPlans(before: until)
         stopOutingWatchIfNeeded()
